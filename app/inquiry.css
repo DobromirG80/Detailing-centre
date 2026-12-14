@@ -91,6 +91,10 @@
   padding-block: 13px; border-block: 1px solid var(--border); color: var(--muted-foreground); font-size: 12px;
 }
 .inquiry-estimate strong { max-width: 58%; color: var(--primary); font-size: 21px; font-weight: 760; line-height: 1.2; text-align: right; }
+.inquiry-acknowledgment { margin-block: 14px; font-size: 13px; line-height: 1.55; }
+.inquiry-acknowledgment label { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.inquiry-acknowledgment input { flex: none; width: 17px; height: 17px; margin-top: 2px; accent-color: var(--primary); }
+.inquiry-acknowledgment a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
 .inquiry-submit { width: 100%; justify-content: space-between; }
 .inquiry-submission-status:not(:empty) { margin-top: 10px; color: var(--primary); font-size: 13px; }
 .inquiry-privacy, .inquiry-no-booking { margin-top: 13px; color: var(--muted-foreground); font-size: 11px; line-height: 1.65; }

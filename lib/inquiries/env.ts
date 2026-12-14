@@ -9,15 +9,8 @@ const urlOrigin = z.url({ protocol: /^https$/ }).refine((value) => {
 
 const settings = z.object({
   INQUIRY_ORIGIN: urlOrigin,
-  INQUIRY_GOOGLE_CLIENT_EMAIL: z.email().endsWith('.gserviceaccount.com'),
-  INQUIRY_GOOGLE_PROJECT_NUMBER: z.string().regex(/^[1-9][0-9]{0,19}$/),
-  INQUIRY_GOOGLE_WIF_POOL_ID: z.string().regex(/^[a-z0-9-]{4,32}$/),
-  INQUIRY_GOOGLE_WIF_PROVIDER_ID: z.string().regex(/^[a-z0-9-]{4,32}$/),
-  INQUIRY_SHEET_ID: z.string().regex(/^[A-Za-z0-9_-]{10,100}$/),
-  INQUIRY_SHEET_TAB: z.string().trim().min(1).max(100).regex(/^[^\p{Cc}]+$/u),
-  INQUIRY_RESEND_KEY: z.string().regex(/^re_[A-Za-z0-9_]{12,}$/),
-  INQUIRY_EMAIL_FROM: z.email(),
-  INQUIRY_EMAIL_TO: z.email(),
+  INQUIRY_APPS_SCRIPT_URL: z.string().regex(/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/),
+  INQUIRY_APPS_SCRIPT_SECRET: z.string().regex(/^[a-f0-9]{64}$/),
   INQUIRY_TURNSTILE_SITE_KEY: z.string().regex(/^0x[A-Za-z0-9_-]{12,100}$/),
   INQUIRY_TURNSTILE_SECRET: z.string().regex(/^0x[A-Za-z0-9_-]{12,150}$/),
   INQUIRY_RATE_LIMIT_ID: z.string().regex(/^[a-z0-9_-]{1,80}$/i),
@@ -25,15 +18,8 @@ const settings = z.object({
 
 export interface ProductionSettings {
   origin: string
-  googleEmail: string
-  googleProjectNumber: string
-  googlePoolId: string
-  googleProviderId: string
-  spreadsheetId: string
-  sheetTab: string
-  resendKey: string
-  emailFrom: string
-  emailTo: string
+  appsScriptUrl: string
+  appsScriptSecret: string
   turnstileSiteKey: string
   turnstileSecret: string
   rateLimitId: string
@@ -55,15 +41,8 @@ export function getInquiryDeployment(env = process.env, site = studio): Deployme
   const input = parsed.data
   return { mode: 'production', settings: {
     origin: input.INQUIRY_ORIGIN,
-    googleEmail: input.INQUIRY_GOOGLE_CLIENT_EMAIL,
-    googleProjectNumber: input.INQUIRY_GOOGLE_PROJECT_NUMBER,
-    googlePoolId: input.INQUIRY_GOOGLE_WIF_POOL_ID,
-    googleProviderId: input.INQUIRY_GOOGLE_WIF_PROVIDER_ID,
-    spreadsheetId: input.INQUIRY_SHEET_ID,
-    sheetTab: input.INQUIRY_SHEET_TAB,
-    resendKey: input.INQUIRY_RESEND_KEY,
-    emailFrom: input.INQUIRY_EMAIL_FROM,
-    emailTo: input.INQUIRY_EMAIL_TO,
+    appsScriptUrl: input.INQUIRY_APPS_SCRIPT_URL,
+    appsScriptSecret: input.INQUIRY_APPS_SCRIPT_SECRET,
     turnstileSiteKey: input.INQUIRY_TURNSTILE_SITE_KEY,
     turnstileSecret: input.INQUIRY_TURNSTILE_SECRET,
     rateLimitId: input.INQUIRY_RATE_LIMIT_ID,

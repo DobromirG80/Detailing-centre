@@ -1,8 +1,9 @@
 import 'server-only'
 import { z } from 'zod'
+import { inquiryCopy } from '../../config/site'
 import { contactLimits, normalizeContact } from './contact'
 import { inquiryMessages, type InquiryCode, type InquiryResult } from './contract'
-import { processInquiry, resolveSelection, type InquiryProviders } from './submit'
+import { createLead, resolveSelection, type StoreInquiry } from './submit'
 
 const maxBodyBytes = 4096
 const inputSchema = z.strictObject({
@@ -13,6 +14,7 @@ const inputSchema = z.strictObject({
   vehicleSize: z.enum(['small', 'medium', 'large']).optional(),
   token: z.string().max(2048).optional(),
   website: z.string().max(100).optional(),
+  privacyAcknowledged: z.boolean().optional(),
 })
 
 const statusByCode: Record<InquiryCode, number> = {
@@ -64,7 +66,8 @@ async function readBody(request: Request, signal: AbortSignal) {
   }
 }
 
-export interface InquiryHandlerDependencies extends InquiryProviders {
+export interface InquiryHandlerDependencies {
+  store: StoreInquiry
   limit: (request: Request) => Promise<'allow' | 'rate_limited' | 'unavailable'>
   verify: (token: string, signal: AbortSignal) => Promise<'allow' | 'challenge' | 'unavailable'>
 }
@@ -90,6 +93,9 @@ export function createInquiryHandler(origin: string, providers: InquiryHandlerDe
     if (!parsed.success) return inquiryResponse('invalid')
     const { id, serviceId, vehicleSize, token, website } = parsed.data
     if (website) return inquiryResponse('forbidden')
+    if (operation === 'submit' && parsed.data.privacyAcknowledged !== true) {
+      return inquiryResponse('invalid', { errors: { privacyAcknowledged: inquiryCopy.privacyAcknowledgmentError } })
+    }
 
     const { name, phone, errors } = normalizeContact(parsed.data.name, parsed.data.phone)
     const selection = operation === 'submit' ? resolveSelection(serviceId, vehicleSize) : undefined
@@ -105,7 +111,10 @@ export function createInquiryHandler(origin: string, providers: InquiryHandlerDe
     if (limited !== 'allow') return inquiryResponse(limited)
     const verified = await providers.verify(token, signal)
     if (verified !== 'allow') return inquiryResponse(verified)
-    const result = await processInquiry({ id, name, phone, serviceId, vehicleSize }, selection, operation, providers, signal)
+    const inquiry = { id: id.toLowerCase(), name, phone, serviceId, vehicleSize }
+    const result = await providers.store(selection
+      ? { operation: 'submit', inquiry: createLead(inquiry, selection) }
+      : { operation: 'receipt', inquiry }, signal)
 
     if (result === 'created') return inquiryResponse('accepted', { id }, 201)
     if (result === 'accepted' || result === 'pending') return inquiryResponse(result, { id })

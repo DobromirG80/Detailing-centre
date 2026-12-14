@@ -14,7 +14,7 @@ import { InquirySelector } from './inquiry-selector'
 import { VehicleSizeOptions } from './vehicle-size-options'
 
 type FormDeployment = { mode: 'demo' | 'unavailable' } | { mode: 'production'; siteKey: string }
-type Draft = Omit<InquiryPayload, 'token' | 'website'>
+type Draft = Omit<InquiryPayload, 'token' | 'website' | 'privacyAcknowledged'>
 type Feedback = 'idle' | 'demo-success' | 'demo-error' | InquiryCode
 
 async function sendInquiry(draft: Draft, token: string, website: string, receipt: boolean): Promise<InquiryCode> {
@@ -22,7 +22,7 @@ async function sendInquiry(draft: Draft, token: string, website: string, receipt
     const response = await fetch(receipt ? `${inquiryPath}?receipt=1` : inquiryPath, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...draft, token, website }),
+      body: JSON.stringify({ ...draft, token, website, privacyAcknowledged: receipt ? undefined : true }),
       credentials: 'same-origin',
       cache: 'no-store',
       redirect: 'error',
@@ -48,6 +48,8 @@ export function InquiryForm({ deployment }: { deployment: FormDeployment }) {
   const { choice, size } = useInquiry()
   const nameRef = useRef<HTMLInputElement>(null)
   const phoneRef = useRef<HTMLInputElement>(null)
+  const privacyRef = useRef<HTMLInputElement>(null)
+  const [privacyError, setPrivacyError] = useState(false)
   const websiteRef = useRef<HTMLInputElement>(null)
   const inFlight = useRef(false)
   const attempt = useRef<Draft | null>(null)
@@ -68,6 +70,7 @@ export function InquiryForm({ deployment }: { deployment: FormDeployment }) {
   function clearContact() {
     if (nameRef.current) nameRef.current.value = ''
     if (phoneRef.current) phoneRef.current.value = ''
+    if (privacyRef.current) privacyRef.current.checked = false
   }
 
   useEffect(() => {
@@ -93,6 +96,12 @@ export function InquiryForm({ deployment }: { deployment: FormDeployment }) {
         setFeedback('idle')
         const firstInvalid = next.errors.name ? nameRef : phoneRef
         firstInvalid.current?.focus()
+        return
+      }
+      if (!privacyRef.current?.checked) {
+        setPrivacyError(true)
+        setFeedback('idle')
+        privacyRef.current?.focus()
         return
       }
       if (!demo && !token) {
@@ -186,6 +195,19 @@ export function InquiryForm({ deployment }: { deployment: FormDeployment }) {
           <input ref={websiteRef} name="website" type="text" hidden tabIndex={-1} autoComplete="off" aria-hidden="true" />
           <InquiryChallenge siteKey={deployment.siteKey} version={challengeVersion} onToken={setToken} />
         </>
+      )}
+      {!receipt && (
+        <div className="inquiry-acknowledgment">
+          <label>
+            <input ref={privacyRef} type="checkbox" required disabled={busy || unavailable || feedback === 'conflict'}
+              aria-invalid={privacyError} aria-describedby={privacyError ? 'inquiry-privacy-error' : undefined}
+              onChange={() => setPrivacyError(false)} />
+            <span>{inquiryCopy.privacyAcknowledgmentStart}{' '}
+              <a href={inquiryPrivacyPath}>{inquiryCopy.privacyAcknowledgmentLink}</a>{' '}
+              {inquiryCopy.privacyAcknowledgmentEnd}</span>
+          </label>
+          {privacyError && <p id="inquiry-privacy-error" className="inquiry-error" role="alert">{inquiryCopy.privacyAcknowledgmentError}</p>}
+        </div>
       )}
       <Button type="submit" className="request-button inquiry-submit" disabled={!ready || busy || unavailable || feedback === 'conflict' || (!demo && !token)}>
         {receipt ? 'Провери записа' : inquiryCopy.submit}<ArrowUpRight data-icon="inline-end" aria-hidden="true" />

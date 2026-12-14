@@ -32,12 +32,12 @@ Record each decision, its evidence, the approving owner and the approval date in
 | Confirm with the client | Where to record the approved public wording |
 | --- | --- |
 | Controller identity, monitored privacy contact, inquiry purpose and legal basis for each distinct purpose | `controller`, `contactEmail`, `purpose`, `legalBasis`. Confirm the basis with the client. Where relying on legitimate interests, record the interest and assessment privately. |
-| Retention periods or criteria and recipients for the private Sheet, Resend, inbox, logs and backups | `retention`, `recipients`. Confirm who can access and delete each copy, actual provider terms and roles, and the receiving inbox provider. |
+| Retention periods or criteria and recipients for the private Sheet, Apps Script, mail, inbox, logs and backups | `retention`, `recipients`. Confirm who can access and delete each copy, actual provider terms and roles, and the receiving inbox provider. |
 | Applicable rights, including objection or withdrawal where relevant, how to submit a request, and the right to complain | `rights`, `rightsRequests`, `complaints`. Confirm the applicable authority and request owner. |
 | Provider locations and any applicable international transfers and safeguards | `transfers`. Confirm account terms and safeguards before making publication claims. |
 | Hosting logs, authentication, Firewall, Turnstile, and browser cookies/storage before and after interaction | `technicalProcessing`, `browserStorage`. Verify settings on the actual protected client deployment. Confirm the need for any consent and the applicable Bulgarian rules with the client and legal reviewer as needed. |
 
-The template explains the form's required fields and supports these additional disclosures. Missing optional fields are omitted from the page. That omission does not approve the client notice or change the inquiry activation rules. Keep optional tracking absent by default. Confirm the workflow for access, correction and deletion across the Sheet, mailbox, Resend and any authorized export. [GDPR](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng) · [EDPB guidance on device storage/access](https://www.edpb.europa.eu/documents/guideline/guidelines-22023-on-technical-scope-of-art-53-of-eprivacy-directive_en)
+The template explains the form's required fields and supports these additional disclosures. Missing optional fields are omitted from the page. That omission does not approve the client notice or change the inquiry activation rules. Keep optional tracking absent by default. Confirm the workflow for access, correction and deletion across the Sheet, mailbox, Apps Script records and any authorized export. [GDPR](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng) · [EDPB guidance on device storage/access](https://www.edpb.europa.eu/documents/guideline/guidelines-22023-on-technical-scope-of-art-53-of-eprivacy-directive_en)
 
 ## Search indexing and crawler preferences
 

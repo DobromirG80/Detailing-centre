@@ -1,42 +1,42 @@
-# Inquiry deployment and API
+# DocDetail inquiry deployment
 
-For DocDetail, the owner manages repository ownership, hosting and provider setup. Any previously completed verification in this guide concerns the Master Template.
+DocDetail validates contact details and calculates the quote on the Next.js server. It applies the same-origin, honeypot, Vercel Firewall, and Turnstile checks before forwarding a signed request. The Google Apps Script Web App writes through SpreadsheetApp and attempts a MailApp notification only after reading back the complete row. The browser only communicates with DocDetail.
 
-## Backend architecture
+## Manual Apps Script setup
 
-Vercel Pro hosts the Next.js site and its same-origin inquiry API. The server validates the request and resolves the price from the catalog. Vercel Firewall limits attempts and Cloudflare Turnstile validates the challenge. A short-lived Vercel OIDC token exchanges through Google STS and impersonates the dedicated service account with the Sheets scope. Sheets is the authoritative record. The API reads back the matching row before sending a Resend notification and records the provider acceptance ID. Receipts only read the existing record. Configuration and provider credentials belong to the client’s project.
+1. Prepare a private lead spreadsheet with the [existing A–P headers](./google-sheets-setup.md#column-order). For protected testing, use a separate spreadsheet and authorized test inbox. Copy the spreadsheet ID from its URL and confirm the exact tab name.
+2. Create one Apps Script project for the spreadsheet with the Google account that will operate the integration. Paste [apps-script/Code.gs](../apps-script/Code.gs) into `Code.gs`. Use the V8 runtime.
+3. Generate a shared secret privately with `openssl rand -hex 32`. Under **Project Settings → Script properties**, set the values below. Keep project editors limited to trusted operators because they can access Script Properties. [Script Properties](https://developers.google.com/apps-script/guides/properties)
+4. Use **Deploy → New deployment → Web app**. Choose **Execute as me** and **Who has access → Anyone**, including visitors without a Google sign-in. Authorize the spreadsheet and mail scopes with the deployment account. Copy the production URL ending in `/exec`. Google requires a reachable endpoint for this server-to-server setup. The script authenticates POSTs itself before opening the spreadsheet. If the Google Workspace administrator disallows anonymous Web App access, that account is incompatible with this setup. [Web app deployment](https://developers.google.com/apps-script/guides/web) · [Access settings](https://developers.google.com/apps-script/manifest/web-app-api-executable)
+5. Enter the matching server variables from [.env.example](../.env.example) in the intended protected Production target when you are ready to test. Enable the Vercel system variables that the existing production gate checks. Keep separate script deployments, spreadsheets, recipients and secrets for protected tests and live operations. To update the script, edit the existing deployment and select a new version to keep the same `/exec` URL.
 
-## Deployment modes
-
-| Mode | Behavior |
+| Script property | Value |
 |---|---|
-| `studio.mode: 'demo'` | The default Gloss checkout validates and simulates in the browser. The form loads no challenge script and makes no submission requests. A direct POST returns `404 disabled`. |
-| `studio.mode: 'studio'` with incomplete setup | The form is unavailable. A direct POST returns `503 unavailable`. |
-| `studio.mode: 'studio'` with complete production configuration | The form renders the public Turnstile widget. Each request still requires a functional distributed limiter, a valid challenge and confirmed Sheets persistence. |
-
-Keep both `studio.mode: 'demo'` and Vercel `INQUIRY_MODE=demo` for the published master demo. Demo startup requires no provider credentials. Keep client content in the client’s checkout and provider credentials in the client’s independent hosting project. Use a protected, isolated configuration for tests and keep test contacts and credentials out of the master repository.
+| `INQUIRY_APPS_SCRIPT_SECRET` | Exactly the same 64 lowercase hex characters as the server value |
+| `INQUIRY_SHEET_ID` | Private spreadsheet ID |
+| `INQUIRY_SHEET_TAB` | Exact sheet tab name. Defaults to `Запитвания` |
+| `INQUIRY_NOTIFICATION_RECIPIENTS` | Fixed authorized addresses separated by commas |
 
 ## Environment variables
 
-Scope client integration variables to Vercel Production and enable Vercel system environment variables. Use [.env.example](../.env.example) as the blank reference. The homepage is prerendered. Rebuild for any change to inquiry mode, the public widget key, privacy copy or other client configuration. The API checks its settings on each request. Environment edits apply to new deployments. [Vercel environment variables](https://vercel.com/docs/environment-variables)
-
-| Variables | Value |
+| Server variable | Value |
 |---|---|
-| `INQUIRY_MODE` | `demo` for the master demo. `production` for the authorized client or protected test target after setup. |
-| `INQUIRY_ORIGIN` | The exact canonical HTTPS origin with no trailing slash. |
-| `INQUIRY_GOOGLE_PROJECT_NUMBER`, `INQUIRY_GOOGLE_WIF_POOL_ID`, `INQUIRY_GOOGLE_WIF_PROVIDER_ID`, `INQUIRY_GOOGLE_CLIENT_EMAIL` | Numeric Google project number, workload pool and provider IDs, and the dedicated service account email. The app derives the Google audience. [Keyless Google setup](./google-sheets-setup.md#keyless-google-access) |
-| `INQUIRY_SHEET_ID`, `INQUIRY_SHEET_TAB` | Private spreadsheet ID and exact worksheet name. [Column order and formatting](./google-sheets-setup.md#column-order) |
-| `INQUIRY_RESEND_KEY`, `INQUIRY_EMAIL_FROM`, `INQUIRY_EMAIL_TO` | Server-only sending key, verified sender and authorized notification inbox. [Email setup](./email-setup.md) |
-| `INQUIRY_TURNSTILE_SITE_KEY`, `INQUIRY_TURNSTILE_SECRET`, `INQUIRY_RATE_LIMIT_ID` | Public widget key, server-only Siteverify secret and published Firewall SDK rule ID. |
+| `INQUIRY_MODE` | `demo` for local work. `production` for the approved Production target |
+| `INQUIRY_ORIGIN` | Exact HTTPS website origin without a trailing slash or path |
+| `INQUIRY_APPS_SCRIPT_URL` | Google Web App URL with the form `https://script.google.com/macros/s/<deployment-id>/exec` |
+| `INQUIRY_APPS_SCRIPT_SECRET` | Shared secret. Keep it server-only |
+| `INQUIRY_TURNSTILE_SITE_KEY`, `INQUIRY_TURNSTILE_SECRET` | Hostname-restricted widget key and server-only Siteverify secret |
+| `INQUIRY_RATE_LIMIT_ID` | Existing published Vercel Firewall rate-limit rule ID |
 
-The published privacy page reads `studio.privacy.production`. Complete the [client privacy decisions](./client-configuration.md#client-privacy-decisions-before-activation), including approval of the provider setup, retention and any additional applicable disclosures. Configure the verified business phone so a visitor can follow up on an uncertain receipt.
+The website sends a JSON envelope with a timestamp, serialized operation and HMAC-SHA256 signature. The signature covers the operation, timestamp and inquiry fields. Apps Script rejects expired or invalid requests before opening the sheet. Exact signed replays are safe because writes are reserved by inquiry ID and receipts are read-only. Google Content Service returns a one-time redirect. The server follows the Google content redirect with a bodyless GET. [Content Service redirects](https://developers.google.com/apps-script/guides/content#redirects)
 
-## Client setup order
+Malformed or expired envelopes are rejected before accessing Script Properties. The verification secret is cached in the script-scoped cache for up to 60 seconds. A cache miss or failure falls back to Script Properties. During rotation, allow up to 60 seconds for the previous secret to expire before relying on its revocation. Keep the Web App URL server-side. The anonymous Google endpoint can still consume Apps Script execution quota before HMAC authentication, and valid-looking requests can consume property reads on cache misses. Vercel Firewall and Turnstile protect the website endpoint. Monitor Apps Script execution errors and quota usage separately. [Apps Script quotas](https://developers.google.com/apps-script/guides/services/quotas)
 
-1. Link the client checkout to its client-owned Vercel Pro project. Set the canonical origin and enable system variables, the team OIDC issuer, and All Deployments protection for integration testing.
-2. Set up the private lead sheet, Google provider, and exact impersonation subject. Configure the verified Resend sender and authorized notification inbox. [Google setup](./google-sheets-setup.md) · [Resend setup](./email-setup.md)
-3. Configure the hostname-restricted Turnstile widget and publish the Firewall SDK rule. Set the Production variables from the table above and rebuild the protected test with approved studio and privacy details.
-4. Verify one synthetic inquiry and a read-only receipt, distinguish Resend acceptance from inbox delivery, and clear the test data. After isolated verification, obtain approval to verify the actual client Production configuration under protection before public release.
+## Deployment modes
+
+- The committed `studio.mode: 'demo'` simulates submission in the browser. The API returns `404 disabled`, and the local preview stays non-indexable.
+- Studio mode displays the live form only with a verified studio phone, completed privacy copy, valid server configuration, `INQUIRY_MODE=production` and the existing Vercel Production checks. An incomplete studio configuration returns `503 unavailable`. Rebuild after changing site configuration or environment variables.
+- Keep the private review site protected and `studio.seo.index: false`. Production inquiry activation and search indexing are independent settings.
 
 ## Turnstile and rate limiting
 
@@ -46,7 +46,7 @@ In the same Vercel project, create a Firewall custom rule with an `@vercel/firew
 
 ## Request and response
 
-`POST /api/inquiries` accepts same-origin UTF-8 JSON up to 4 KiB. It accepts a UUID v4 `id`, `name` up to 100 characters, `phone` up to 28 characters, `serviceId` up to 80 characters, `vehicleSize` for packages only (`small`, `medium`, `large`), a Turnstile `token` up to 2,048 characters and the optional empty `website` honeypot. Extra properties are rejected. The server validates current selections and derives category, price, service labels and timestamps. The endpoint stores no challenge token or IP in Sheets.
+`POST /api/inquiries` accepts same-origin UTF-8 JSON up to 4 KiB. It accepts a UUID v4 `id`, `name` up to 100 characters, `phone` up to 28 characters, `serviceId` up to 80 characters, `vehicleSize` for packages only (`small`, `medium`, `large`), a Turnstile `token` up to 2,048 characters and the optional empty `website` honeypot. New submissions require the Boolean field `privacyAcknowledged: true`. Read-only receipt checks can omit it. Extra properties are rejected. The server validates current selections and derives category, price, service labels and timestamps. The endpoint stores no challenge token or IP in Sheets.
 
 Send the same inquiry fields with a fresh token to `POST /api/inquiries?receipt=1` for a read-only check. The response is uncached JSON with a stable `code` and a Bulgarian `message`. It may include validation `errors` or the already-known `id`. It returns no contacts or stored lead details.
 
@@ -65,46 +65,30 @@ Send the same inquiry fields with a fresh token to `POST /api/inquiries?receipt=
 
 ## Failure and retry
 
-The browser keeps a UUID with the normalized draft in memory and blocks simultaneous submit clicks. An explicit no-write failure allows an unchanged draft to retry with the same UUID and a new challenge. A timeout, unrecognized reply or unresolved Sheets write switches the UI to receipt checks. A missed receipt lookup cannot prove that the original request failed. The reference stays visible while the page is open. If uncertain, contact the studio with the reference before submitting again. Reloading clears local state.
+When a submit cannot acquire the script lock, the form can retry the same draft and inquiry ID with a fresh Turnstile challenge. A read-only receipt check under lock contention stays pending.
 
-The app reads the body for up to 2 seconds and budgets up to 2 seconds for the limiter, 2.5 seconds for Siteverify, 3 seconds per Sheets or Google credential HTTP request, 5 seconds for the complete credential exchange and 2.5 seconds per Resend attempt. The handler uses a 19-second internal deadline and requests a 25-second Vercel function limit. Confirm the selected host honors these settings. Sheets append is attempted once. Logs use fixed technical events and omit contact data, request payloads, secrets, IPs, challenge tokens and provider replies. See [Sheets setup](./google-sheets-setup.md) for the residual duplicate race and [email setup](./email-setup.md) for the review procedure.
+The Google call has a 12-second timeout inside the existing handler deadline. A lost or unexpected reply can mean Apps Script is still processing. The app returns `pending` and offers a read-only receipt check with the same reference and a fresh Turnstile challenge. A matching receipt confirms the stored row and never sends mail. The receipt check does not claim that email arrived.
+
+Apps Script uses one project lock for the ID check, write, flush and read-back. If a sheet write stays unresolved, a Script Property reservation blocks another write for the same ID and prevents other inquiries from reusing its row. A later receipt can still confirm the row. If the row remains absent, the operator reconciles the reference in [the private sheet](./google-sheets-setup.md#duplicate-rows-and-review). A saved row stays accepted when MailApp fails, runs out of recipient quota, or cannot record its status. [Notification status and manual handling](./email-setup.md)
+
+## Protected verification
+
+1. Use synthetic data with a protected Production-scoped test target and an isolated Apps Script project, spreadsheet and authorized recipient list. Keep noindex set.
+2. Submit one inquiry and check that A–P contain the expected contact data, quote and status. Check the authorized inbox separately using the inquiry ID.
+3. Verify that repeating the same reference with a fresh challenge and running a read-only receipt both return acceptance without a second row or notification. Check invalid challenges and the Firewall limit in the protected target.
+4. Review the sheet and MailApp status with the operator. Record the deployment reference, test outcome and cleanup. See the [handover guide](./client-handover.md) for the owner's live cutover.
+
+## Production activation and handover
+
+Use the verified client-owned Apps Script deployment, private spreadsheet, inbox, Turnstile widget, and Firewall guard. Confirm the production domain, public contact details, privacy disclosures, and access and rollback plan before activating inquiries. Rotate the shared secret in both Script Properties and the matching server configuration during the same controlled change.
 
 ## Phase 5 verification record
 
 Phase 5 was implemented and tested locally with synthetic inquiries and mocked providers. Combined Codex execution time for Phase 5 was **18 minutes and 18 seconds**, excluding the usage-limit pause.
 
-## Required Phase 6 configuration and verification
-
-Use a protected test project with **Vercel Authentication → All Deployments**, a dedicated private test sheet, a hostname-restricted test Turnstile widget and an authorized inbox. Confirm the hosting plan permits the intended use and that the applicable privacy terms and retention for participant metadata are covered. Keep the master demo off this test target. Set the test target's own studio configuration to `studio` and scope `INQUIRY_MODE=production` and the integrations to the test project’s Production environment. The OIDC trust and app gate both require Production. [Vercel plan terms](https://vercel.com/legal/terms) · [Vercel data processing terms](https://vercel.com/legal/dpa)
-
-1. Confirm signed-out users cannot load the protected test site or submit directly. Sign in as an authorized tester and open the form on the configured origin. The form uses a same-origin POST so the browser sends the Vercel Authentication cookie. Server-side Origin checks remain in force.
-2. Submit one synthetic inquiry with a fresh Turnstile challenge. Verify the Vercel workload can use the configured Google trust and that one row contains the correct quote, lead status, notification status and Resend message ID. Confirm exactly one test email arrived. Use the same inquiry reference with a fresh challenge to verify that the read-only receipt and sequential replay create no additional row or email.
-3. Use a well-formed read-only receipt request with a deliberately invalid challenge to verify `403 challenge`. In a separate window, use bounded read-only requests from one network until the configured limiter returns `429 rate_limited`. Confirm neither check creates a row or sends an email. Record outcomes without copying request data or tokens.
-4. Remove the matching synthetic row and mailbox copy after verification. Revoke any temporary operator impersonation grant and verify that the exact workload binding remains. Restore `INQUIRY_MODE=demo`, rebuild the protected demo configuration, and retire any test deployment URLs while protection is active. Verify demo simulation and a direct `404 disabled` response before exposing the demo.
-
-### Troubleshooting
-
-| Symptom | Check |
-|---|---|
-| Demo or unavailable form | Confirm the intended studio mode, Production environment selection, environment variables, verified phone and complete privacy copy. Check that the deployment was rebuilt after a settings change. |
-| Sheets authentication or read failure | Verify the team issuer, project and environment condition, default audience, exact service-account binding and worksheet access. Confirm the runtime receives Vercel OIDC. Keep permanent keys and broader bindings out of the setup. |
-| Challenge rejected | Review the widget hostname, canonical origin, site key and secret pair, and `studio_inquiry` action. Use a fresh challenge for each attempt. |
-| Limiter unavailable or blocking immediately | Check the published SDK rule ID, managed client IP and protected origin. If the SDK’s internal request redirects to Vercel Authentication, verify the browser is authenticated on the canonical origin and the server forwards only the Vercel session cookie to that same host. Leave Deployment Protection enabled. |
-| Lead saved and email missing | Check the Resend event history, authorized inbox and spam folder by inquiry reference. Use the [reconciliation procedure](./email-setup.md#business-day-review) before any manual resend. |
-
-### Production activation and handover
-
-Use the [client handover guide](./client-handover.md) to record approvals, verify the release on the client domain, and prepare the rollback target before activation.
-
-After the isolated checks pass and the client approves protected production verification, apply the approved privacy notice and `studio.mode: 'studio'` in the client checkout. Set `INQUIRY_MODE=production` in the actual client project, rebuild under All Deployments protection with `seo.index: false`, and verify the intended client hostname and production providers. Complete the [production readiness gates](./client-handover.md#3-verify-production-readiness-while-protected), including client access and rollback readiness, before seeking written public-release approval. After cutover, repeat the live smoke test on the approved client domain.
-
-The protected master demo uses `main` as its Production branch. On 13 December 2026 the read-only Vercel project API reported Git-provider deployment creation as `disabled`. The earlier Ready deployment was Git-sourced at `8253769`. The pre-merge Phase 9 check found a newer Ready Git-sourced Production deployment at `3e1a8a2` while the project API still reported Git-provider deployment creation as `disabled`. Treat a merge or push as potentially deployment-triggering and confirm the intended behavior before an authorized merge. Keep the master under All Deployments protection with `studio.mode: 'demo'`, `INQUIRY_MODE=demo` and `studio.seo.index: false`. Apply client-specific production settings in the client’s project. [Deferred Vercel verification](../IMPLEMENTATION_PLAN.md#deferred-vercel-verification) · [Vercel Git deployment control](https://vercel.com/docs/project-configuration/git-configuration#gitdeploymentenabled)
-
-The client owns the Vercel and Google projects, private spreadsheet, sender domain and Resend project, Turnstile widget and inbox. Give the client administrator control and hand over the integration inventory without credentials. Assign owners for lead review, notification reconciliation, access reviews, credential rotation and retention. Remove temporary developer permissions when the handover is complete.
-
 ## Phase 6 verification record
 
-The approved local run used synthetic inquiry data and the real test integrations. Google Sheets persisted the expected pricing and inquiry statuses. Resend accepted the notification and it arrived in the authorized inbox. The tested sequential replay and receipt scenarios produced no additional row or email. This verifies the provider adapters and duplicate behavior in the tested scenarios. The documented simultaneous first-write race remains possible.
+This historical record covers the Master Template’s previous integration. The approved local run used synthetic inquiry data and the real test integrations. Google Sheets persisted the expected pricing and inquiry statuses. Resend accepted the notification and it arrived in the authorized inbox. The tested sequential replay and receipt scenarios produced no additional row or email. This verifies the provider adapters and duplicate behavior in the tested scenarios. The previous adapters documented a simultaneous first-write race.
 
 In the closeout review, Google Cloud showed the exact workload identity binding and no temporary Token Creator grant on the test service account. No matching synthetic row was found in the working test tab. A matching test email remained in the authorized inbox. Provider logs, versions and backups follow their own retention.
 

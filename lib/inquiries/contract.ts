@@ -11,6 +11,7 @@ export interface InquiryPayload {
   vehicleSize?: VehicleSize
   token: string
   website?: string
+  privacyAcknowledged?: boolean
 }
 
 export type InquiryCode = keyof typeof inquiryMessages
@@ -19,7 +20,7 @@ export interface InquiryResult {
   code: InquiryCode
   message: string
   id?: string
-  errors?: Partial<Record<ContactField | 'selection', string>>
+  errors?: Partial<Record<ContactField | 'selection' | 'privacyAcknowledged', string>>
 }
 
 export const inquiryMessages = {

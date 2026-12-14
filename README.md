@@ -1,6 +1,6 @@
 # DocDetail
 
-The Bulgarian marketing frontend defaults to an inline demo inquiry form. It validates sample contact fields and simulates submission in the browser without sending or storing the contacts. A configured client deployment can record real inquiries in Sheets and notify the studio through Resend. The approved roadmap is in [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md).
+The Bulgarian marketing frontend defaults to an inline demo inquiry form. It validates sample contact fields and simulates submission in the browser without sending or storing the contacts. A configured client deployment uses a Google Apps Script Web App for Sheets storage and MailApp notifications. The approved roadmap is in [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md).
 
 ## Run locally
 
@@ -24,7 +24,7 @@ The local preview keeps the Basic scope. The catalog contains two packages and t
 
 ## Inquiry backend
 
-Run `pnpm test:inquiries` for the mocked inquiry tests and `pnpm exec tsc --noEmit` for the TypeScript check. Use the [deployment and API guide](./docs/inquiry-deployment.md). It covers [environment variables](./.env.example), the [private sheet](./docs/google-sheets-setup.md), [email setup and reconciliation](./docs/email-setup.md), and handover. The [Phase 6 verification record](./docs/inquiry-deployment.md#phase-6-verification-record) documents the successful protected Vercel Pro test, Sheets persistence, provider acceptance and confirmed inbox delivery. The [Phase 8 release checklist](./docs/qa-checklist.md) records master QA and outstanding client checks, including live VoiceOver in Safari before any real launch.
+Run `pnpm test:inquiries` for the focused inquiry, Apps Script and abuse-control tests. The [manual setup guide](./docs/inquiry-deployment.md#manual-apps-script-setup) links to the [paste-ready script](./apps-script/Code.gs), the [private sheet layout](./docs/google-sheets-setup.md), and [notification reconciliation](./docs/email-setup.md).
 
 ## Source and images
 
