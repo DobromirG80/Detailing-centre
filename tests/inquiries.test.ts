@@ -227,7 +227,7 @@ test('Turnstile validates action and hostname and fails closed on temporary prov
   assert.equal(await verify('fixture-token', signal), 'unavailable')
 })
 
-test('Vercel rate checking keeps its canonical host, scoped session, and fail-closed results', async () => {
+test('Vercel Firewall scopes the session to the incoming host and fails closed', async () => {
   for (const [result, outcome] of [
     [{ rateLimited: false }, 'allow'], [{ rateLimited: true }, 'rate_limited'],
     [{ rateLimited: false, error: 'not-found' }, 'unavailable'], [{ rateLimited: true, error: 'blocked' }, 'rate_limited'],
@@ -239,29 +239,59 @@ test('Vercel rate checking keeps its canonical host, scoped session, and fail-cl
       assert.deepEqual([...options.headers], [
         ['cookie', '_vercel_jwt=fixture-session'],
         ['host', 'studio.example.test'],
+        ['x-forwarded-for', '192.0.2.1'],
         ['x-real-ip', '192.0.2.1'],
       ])
       return result
     })
-    assert.equal(await limit(request(payload, { headers: {
+    assert.equal(await limit(new Request('https://localhost:3000/api/inquiries', { headers: {
+      host: 'studio.example.test',
       'x-real-ip': '192.0.2.1',
+      'x-forwarded-for': '198.51.100.1, 198.51.100.2',
       cookie: 'unrelated=fixture; _vercel_jwt=fixture-session; another=fixture',
-      host: 'different.example.test',
       authorization: 'Bearer fixture',
     } })), outcome)
-    assert.equal(await limit(request()), 'unavailable')
   }
-  const publicLimit = vercelRateLimit(settings, async (_id, options) => {
-    assert(options?.headers instanceof Headers)
-    assert.deepEqual([...options.headers], [['host', 'studio.example.test'], ['x-real-ip', '192.0.2.1']])
-    return { rateLimited: false }
+
+  const reject = vercelRateLimit(settings, async () => assert.fail('invalid host/IP must not reach the SDK'))
+  for (const headers of [{}, { host: 'foreign.example.test', 'x-real-ip': '192.0.2.1' },
+    { host: 'studio.example.test', 'x-real-ip': 'not-an-ip' }, { host: 'studio.example.test', 'x-forwarded-for': '192.0.2.1' }]) {
+    assert.equal(await reject(request(payload, { headers: Object.fromEntries(Object.entries(headers).filter(([, value]) => value !== undefined)) as Record<string, string> })), 'unavailable')
+  }
+})
+
+test('Vercel Firewall SDK sends the protected edge request with a complete IP context', async (t) => {
+  const runtimeEnv: Record<string, string | undefined> = process.env
+  const previous = runtimeEnv.NODE_ENV
+  runtimeEnv.NODE_ENV = 'production'
+  let status = 204
+  const outbound = t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    assert.equal(input, `${origin}/.well-known/vercel/rate-limit-api/${settings.rateLimitId}`)
+    assert.equal(init?.redirect, 'manual')
+    const headers = new Headers(init?.headers)
+    assert.equal(headers.get('cookie'), '_vercel_jwt=fixture-session')
+    assert.equal(headers.get('x-real-ip'), '192.0.2.1')
+    assert.equal(headers.get('x-forwarded-for'), '192.0.2.1')
+    assert.match(headers.get('x-vercel-rate-limit-key') ?? '', /^192\.0\.2\.1-[0-9a-f]{64}$/)
+    assert.equal(headers.get('x-rr-authorization'), null)
+    return new Response(null, { status })
   })
-  assert.equal(await publicLimit(request(payload, { headers: { 'x-real-ip': '192.0.2.1', cookie: 'unrelated=fixture' } })), 'allow')
-  assert.equal(await publicLimit(new Request('https://different.example.test/api/inquiries', {
-    headers: { 'x-real-ip': '192.0.2.1', cookie: '_vercel_jwt=fixture-session' },
-  })), 'allow')
-  const unavailable = vercelRateLimit(settings, async () => { throw new Error('outage fixture') })
-  assert.equal(await unavailable(request(payload, { headers: { 'x-real-ip': '192.0.2.1' } })), 'unavailable')
+  try {
+    const limit = vercelRateLimit(settings)
+    const input = request(payload, { headers: {
+      host: 'studio.example.test', 'x-real-ip': '192.0.2.1',
+      cookie: '_vercel_jwt=fixture-session; private=unused', authorization: 'Bearer fixture',
+    } })
+    assert.equal(await limit(input), 'allow')
+    status = 429
+    assert.equal(await limit(input), 'rate_limited')
+    status = 302
+    assert.equal(await limit(input), 'unavailable')
+    assert.equal(outbound.mock.callCount(), 3)
+  } finally {
+    if (previous === undefined) delete runtimeEnv.NODE_ENV
+    else runtimeEnv.NODE_ENV = previous
+  }
 })
 
 test('customer email is required, normalized and forwarded with new submissions and receipts', async () => {
