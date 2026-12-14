@@ -7,42 +7,15 @@ import { Input } from '@/components/ui/input'
 import { inquiryCopy, inquiryPrivacyPath, studio } from '@/config/site'
 import { getQuote } from '@/data/studio'
 import { contactLimits, normalizeContact, normalizeInquiryEmail, type ContactField } from '@/lib/inquiries/contact'
-import { inquiryMessages, inquiryPath, type InquiryPayload, type InquiryCode } from '@/lib/inquiries/contract'
+import { inquiryMessages, type InquiryCode } from '@/lib/inquiries/contract'
+import { sendInquiry, type InquiryDraft } from '@/lib/inquiries/client'
 import { InquiryChallenge } from './inquiry-challenge'
 import { inquiryFormHeadingId, useInquiry } from './inquiry-context'
 import { InquirySelector } from './inquiry-selector'
 import { VehicleSizeOptions } from './vehicle-size-options'
 
 type FormDeployment = { mode: 'demo' | 'unavailable' } | { mode: 'production'; siteKey: string }
-type Draft = Omit<InquiryPayload, 'token' | 'website' | 'privacyAcknowledged'> & { email: string }
 type Feedback = 'idle' | 'demo-success' | 'demo-error' | InquiryCode
-
-async function sendInquiry(draft: Draft, token: string, website: string, receipt: boolean): Promise<InquiryCode> {
-  try {
-    const response = await fetch(receipt ? `${inquiryPath}?receipt=1` : inquiryPath, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...draft, token, website, privacyAcknowledged: receipt ? undefined : true }),
-      credentials: 'same-origin',
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.timeout(23000),
-    })
-    const body = await response.json()
-    if ([200, 201].includes(response.status) && body.code === 'accepted' && body.id === draft.id) return 'accepted'
-    if (response.status === 409 && body.code === 'conflict') return 'conflict'
-    if (response.status === 503 && body.code === 'unavailable') return 'unavailable'
-    if (response.status === 429 && body.code === 'rate_limited') return 'rate_limited'
-    if (response.status === 403 && (body.code === 'challenge' || body.code === 'forbidden')) return body.code
-    if (response.status === 400 && (body.code === 'invalid' || body.code === 'malformed')) return body.code
-    if (response.status === 413 && body.code === 'too_large') return 'too_large'
-    if (response.status === 415 && body.code === 'unsupported') return 'unsupported'
-    if (response.status === 404 && body.code === 'disabled') return 'disabled'
-  } catch {
-    // Network failures and unrecognized replies cannot confirm whether Sheets wrote the row.
-  }
-  return 'pending'
-}
 
 export function InquiryForm({ deployment }: { deployment: FormDeployment }) {
   const { choice, size } = useInquiry()
@@ -53,7 +26,7 @@ export function InquiryForm({ deployment }: { deployment: FormDeployment }) {
   const [privacyError, setPrivacyError] = useState(false)
   const websiteRef = useRef<HTMLInputElement>(null)
   const inFlight = useRef(false)
-  const attempt = useRef<Draft | null>(null)
+  const attempt = useRef<InquiryDraft | null>(null)
   const [errors, setErrors] = useState<Partial<Record<ContactField, string>>>({})
   const [feedback, setFeedback] = useState<Feedback>('idle')
   const [reference, setReference] = useState<string>()

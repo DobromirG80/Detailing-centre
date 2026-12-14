@@ -13,7 +13,6 @@ const settings = z.object({
   INQUIRY_APPS_SCRIPT_SECRET: z.string().regex(/^[a-f0-9]{64}$/),
   INQUIRY_TURNSTILE_SITE_KEY: z.string().regex(/^0x[A-Za-z0-9_-]{12,100}$/),
   INQUIRY_TURNSTILE_SECRET: z.string().regex(/^0x[A-Za-z0-9_-]{12,150}$/),
-  INQUIRY_RATE_LIMIT_ID: z.string().regex(/^[a-z0-9_-]{1,80}$/i),
 })
 
 export interface ProductionSettings {
@@ -22,7 +21,6 @@ export interface ProductionSettings {
   appsScriptSecret: string
   turnstileSiteKey: string
   turnstileSecret: string
-  rateLimitId: string
 }
 
 export type Deployment =
@@ -45,7 +43,6 @@ export function getInquiryDeployment(env = process.env, site = studio): Deployme
     appsScriptSecret: input.INQUIRY_APPS_SCRIPT_SECRET,
     turnstileSiteKey: input.INQUIRY_TURNSTILE_SITE_KEY,
     turnstileSecret: input.INQUIRY_TURNSTILE_SECRET,
-    rateLimitId: input.INQUIRY_RATE_LIMIT_ID,
   } }
 }
 

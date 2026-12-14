@@ -1,7 +1,7 @@
 import { appsScriptStore } from '@/lib/inquiries/apps-script'
 import { getInquiryDeployment } from '@/lib/inquiries/env'
 import { createInquiryHandler, inquiryResponse } from '@/lib/inquiries/handler'
-import { vercelRateLimit, verifyTurnstile } from '@/lib/inquiries/protection'
+import { verifyTurnstile } from '@/lib/inquiries/protection'
 
 export const runtime = 'nodejs'
 export const maxDuration = 25
@@ -14,7 +14,6 @@ export async function POST(request: Request) {
 
   return createInquiryHandler(settings.origin, {
     store: appsScriptStore(settings),
-    limit: vercelRateLimit(settings),
     verify: verifyTurnstile(settings),
   })(request)
 }

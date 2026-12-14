@@ -1,3 +1,4 @@
+import { sendInquiry } from '../lib/inquiries/client'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
@@ -5,7 +6,7 @@ import { studio } from '../config/site'
 import { normalizeContact, turnstileAction } from '../lib/inquiries/contact'
 import { getInquiryDeployment, type ProductionSettings } from '../lib/inquiries/env'
 import { createInquiryHandler, type InquiryHandlerDependencies } from '../lib/inquiries/handler'
-import { vercelRateLimit, verifyTurnstile } from '../lib/inquiries/protection'
+import { verifyTurnstile } from '../lib/inquiries/protection'
 import type { InquiryCommand, Lead } from '../lib/inquiries/submit'
 
 const origin = 'https://studio.example.test'
@@ -14,7 +15,7 @@ const payload = { id, name: '  Примерно  Име  ', phone: '080 (000) 00
 const settings: ProductionSettings = {
   origin, appsScriptUrl: 'https://script.google.com/macros/s/fixture-deployment/exec',
   appsScriptSecret: 'a'.repeat(64),
-  turnstileSiteKey: 'fixture-only', turnstileSecret: 'fixture-only', rateLimitId: 'fixture-limit',
+  turnstileSiteKey: 'fixture-only', turnstileSecret: 'fixture-only',
 }
 const signal = new AbortController().signal
 
@@ -36,7 +37,6 @@ function setup() {
       rows.push(command.inquiry)
       return 'created'
     },
-    limit: async () => 'allow',
     verify: async () => 'allow',
   }
   return { handle: createInquiryHandler(origin, providers), providers, rows, commands }
@@ -90,7 +90,7 @@ test('all six package prices, individual qualifiers and inspection choices come 
 
 test('rejects invalid contacts, IDs, extra business values and illegal service/size pairs before providers', async () => {
   const { handle, rows, providers } = setup()
-  providers.limit = async () => assert.fail('invalid submissions must not reach rate limiting')
+  providers.verify = async () => assert.fail('invalid submissions must not reach Turnstile')
   for (const serviceId of ['correction', 'wax', 'coating', 'film', 'windshield', 'engine', 'scent']) {
     await expectResponse(await handle(request({ ...payload, serviceId })), 400, 'invalid')
   }
@@ -110,7 +110,7 @@ test('rejects invalid contacts, IDs, extra business values and illegal service/s
 
 test('rejects malformed, stream-oversized, unsupported and cross-origin requests', async () => {
   const { handle, providers } = setup()
-  providers.limit = async () => assert.fail('invalid requests must not reach rate limiting')
+  providers.verify = async () => assert.fail('invalid requests must not reach Turnstile')
   await expectResponse(await handle(request('{oops')), 400, 'malformed')
   await expectResponse(await handle(request('{}'.padEnd(4097, ' '))), 413, 'too_large')
   await expectResponse(await handle(request(payload, { headers: { 'content-length': '4097' } })), 413, 'too_large')
@@ -121,18 +121,11 @@ test('rejects malformed, stream-oversized, unsupported and cross-origin requests
   await expectResponse(await handle(request(payload, { query: '?receipt=0' })), 400, 'malformed')
 })
 
-test('honeypot, rate and challenge failures stop before any lead write', async () => {
+test('honeypot and challenge failures stop before any lead write', async () => {
   const { handle, providers, rows } = setup()
-  providers.limit = async () => assert.fail('honeypots and absent challenges must not pass')
+  providers.verify = async () => assert.fail('honeypots and absent challenges must not pass')
   await expectResponse(await handle(request({ ...payload, website: 'bot' })), 403, 'forbidden')
   await expectResponse(await handle(request({ ...payload, token: '' })), 403, 'challenge')
-  providers.limit = async () => 'rate_limited'
-  const limited = await handle(request())
-  assert.equal(limited.headers.get('retry-after'), '60')
-  await expectResponse(limited, 429, 'rate_limited')
-  providers.limit = async () => 'unavailable'
-  await expectResponse(await handle(request()), 503, 'unavailable')
-  providers.limit = async () => 'allow'
   providers.verify = async () => 'challenge'
   await expectResponse(await handle(request()), 403, 'challenge')
   providers.verify = async () => 'unavailable'
@@ -144,7 +137,7 @@ test('the production gate requires independent client config, server settings an
   const env: NodeJS.ProcessEnv = {
     NODE_ENV: 'production', VERCEL: '1', VERCEL_ENV: 'production', INQUIRY_MODE: 'production',
     INQUIRY_ORIGIN: origin, INQUIRY_APPS_SCRIPT_URL: settings.appsScriptUrl,
-    INQUIRY_APPS_SCRIPT_SECRET: settings.appsScriptSecret, INQUIRY_RATE_LIMIT_ID: settings.rateLimitId,
+    INQUIRY_APPS_SCRIPT_SECRET: settings.appsScriptSecret,
     INQUIRY_TURNSTILE_SITE_KEY: '0xFixturePublicKey', INQUIRY_TURNSTILE_SECRET: '0xFixturePrivateKey',
   }
   const policy = { controller: 'Измислено студио', contactEmail: 'privacy@example.test', purpose: 'Тест',
@@ -152,7 +145,7 @@ test('the production gate requires independent client config, server settings an
   const alternate: typeof studio = { ...studio, mode: 'studio', name: 'Измислено студио',
     contact: { phone: { label: 'Примерен телефон', number: '+000000000' } }, privacy: { production: policy } }
 
-  assert.equal(getInquiryDeployment(env, studio).mode, 'demo')
+  assert.equal(getInquiryDeployment(env, { ...studio, mode: 'demo' }).mode, 'demo')
   assert.equal(getInquiryDeployment({ ...env, VERCEL_ENV: 'preview' }, alternate).mode, 'unavailable')
   assert.equal(getInquiryDeployment({ ...env, VERCEL: undefined }, alternate).mode, 'unavailable')
   assert.equal(getInquiryDeployment({ ...env, INQUIRY_ORIGIN: origin + '/not-origin' }, alternate).mode, 'unavailable')
@@ -161,7 +154,6 @@ test('the production gate requires independent client config, server settings an
     assert.equal(getInquiryDeployment({ ...env, INQUIRY_APPS_SCRIPT_URL: url }, alternate).mode, 'unavailable')
   }
   assert.equal(getInquiryDeployment({ ...env, INQUIRY_APPS_SCRIPT_SECRET: 'too-short' }, alternate).mode, 'unavailable')
-  assert.equal(getInquiryDeployment({ ...env, INQUIRY_RATE_LIMIT_ID: undefined }, alternate).mode, 'unavailable')
   assert.equal(getInquiryDeployment(env, { ...alternate, privacy: {} }).mode, 'unavailable')
   assert.equal(getInquiryDeployment(env, { ...alternate, contact: {} }).mode, 'unavailable')
   assert.equal(getInquiryDeployment(env, alternate).mode, 'production')
@@ -169,7 +161,7 @@ test('the production gate requires independent client config, server settings an
 
 test('a new inquiry requires a literal true privacy acknowledgment before abuse checks or storage', async () => {
   const { handle, providers, commands } = setup()
-  providers.limit = async () => assert.fail('invalid acknowledgment must not reach rate limiting')
+  providers.verify = async () => assert.fail('invalid acknowledgment must not reach Turnstile')
   for (const privacyAcknowledged of [undefined, false, 'true', 1]) {
     await expectResponse(await handle(request({ ...payload, privacyAcknowledged })), 400, 'invalid')
   }
@@ -227,73 +219,6 @@ test('Turnstile validates action and hostname and fails closed on temporary prov
   assert.equal(await verify('fixture-token', signal), 'unavailable')
 })
 
-test('Vercel Firewall scopes the session to the incoming host and fails closed', async () => {
-  for (const [result, outcome] of [
-    [{ rateLimited: false }, 'allow'], [{ rateLimited: true }, 'rate_limited'],
-    [{ rateLimited: false, error: 'not-found' }, 'unavailable'], [{ rateLimited: true, error: 'blocked' }, 'rate_limited'],
-  ] as const) {
-    const limit = vercelRateLimit(settings, async (id, options) => {
-      assert.equal(id, settings.rateLimitId)
-      assert.equal(options?.timeout, 2000)
-      assert(options?.headers instanceof Headers)
-      assert.deepEqual([...options.headers], [
-        ['cookie', '_vercel_jwt=fixture-session'],
-        ['host', 'studio.example.test'],
-        ['x-forwarded-for', '192.0.2.1'],
-        ['x-real-ip', '192.0.2.1'],
-      ])
-      return result
-    })
-    assert.equal(await limit(new Request('https://localhost:3000/api/inquiries', { headers: {
-      host: 'studio.example.test',
-      'x-real-ip': '192.0.2.1',
-      'x-forwarded-for': '198.51.100.1, 198.51.100.2',
-      cookie: 'unrelated=fixture; _vercel_jwt=fixture-session; another=fixture',
-      authorization: 'Bearer fixture',
-    } })), outcome)
-  }
-
-  const reject = vercelRateLimit(settings, async () => assert.fail('invalid host/IP must not reach the SDK'))
-  for (const headers of [{}, { host: 'foreign.example.test', 'x-real-ip': '192.0.2.1' },
-    { host: 'studio.example.test', 'x-real-ip': 'not-an-ip' }, { host: 'studio.example.test', 'x-forwarded-for': '192.0.2.1' }]) {
-    assert.equal(await reject(request(payload, { headers: Object.fromEntries(Object.entries(headers).filter(([, value]) => value !== undefined)) as Record<string, string> })), 'unavailable')
-  }
-})
-
-test('Vercel Firewall SDK sends the protected edge request with a complete IP context', async (t) => {
-  const runtimeEnv: Record<string, string | undefined> = process.env
-  const previous = runtimeEnv.NODE_ENV
-  runtimeEnv.NODE_ENV = 'production'
-  let status = 204
-  const outbound = t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
-    assert.equal(input, `${origin}/.well-known/vercel/rate-limit-api/${settings.rateLimitId}`)
-    assert.equal(init?.redirect, 'manual')
-    const headers = new Headers(init?.headers)
-    assert.equal(headers.get('cookie'), '_vercel_jwt=fixture-session')
-    assert.equal(headers.get('x-real-ip'), '192.0.2.1')
-    assert.equal(headers.get('x-forwarded-for'), '192.0.2.1')
-    assert.match(headers.get('x-vercel-rate-limit-key') ?? '', /^192\.0\.2\.1-[0-9a-f]{64}$/)
-    assert.equal(headers.get('x-rr-authorization'), null)
-    return new Response(null, { status })
-  })
-  try {
-    const limit = vercelRateLimit(settings)
-    const input = request(payload, { headers: {
-      host: 'studio.example.test', 'x-real-ip': '192.0.2.1',
-      cookie: '_vercel_jwt=fixture-session; private=unused', authorization: 'Bearer fixture',
-    } })
-    assert.equal(await limit(input), 'allow')
-    status = 429
-    assert.equal(await limit(input), 'rate_limited')
-    status = 302
-    assert.equal(await limit(input), 'unavailable')
-    assert.equal(outbound.mock.callCount(), 3)
-  } finally {
-    if (previous === undefined) delete runtimeEnv.NODE_ENV
-    else runtimeEnv.NODE_ENV = previous
-  }
-})
-
 test('customer email is required, normalized and forwarded with new submissions and receipts', async () => {
   const { handle, commands } = setup()
   for (const email of [undefined, '', 'a@example.test,b@example.test', 'a@example.test\r\nBcc: b@example.test', 'Name <a@example.test>', 'a..b@example.test']) {
@@ -303,4 +228,18 @@ test('customer email is required, normalized and forwarded with new submissions 
   await expectResponse(await handle(request()), 201, 'accepted')
   await expectResponse(await handle(request(payload, { query: '?receipt=1' })), 200, 'accepted')
   assert.deepEqual(commands.map(({ inquiry }) => inquiry.email), ['Customer@example.test', 'Customer@example.test'])
+})
+
+test('native WAF HTTP 429 keeps the original submit or receipt operation retryable', async () => {
+  const draft = { id, name: 'Примерно Име', phone: '0800000000', email: 'customer@example.test', serviceId: 'deep-clean' }
+  for (const receipt of [false, true]) {
+    for (const responseBody of [null, '<html>Too Many Requests</html>', '{"code":"rate_limited"}']) {
+      const result = await sendInquiry(draft, 'fresh-token', '', receipt, async (url, options) => {
+        assert.equal(url, receipt ? '/api/inquiries?receipt=1' : '/api/inquiries')
+        assert.equal(JSON.parse(String(options?.body)).id, id)
+        return new Response(responseBody, { status: 429 })
+      })
+      assert.equal(result, 'rate_limited')
+    }
+  }
 })

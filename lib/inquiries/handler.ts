@@ -18,16 +18,18 @@ const inputSchema = z.strictObject({
   privacyAcknowledged: z.boolean().optional(),
 })
 
-const statusByCode: Record<InquiryCode, number> = {
+type RouteCode = Exclude<InquiryCode, 'rate_limited'>
+
+const statusByCode: Record<RouteCode, number> = {
   accepted: 200, pending: 202, invalid: 400, malformed: 400, too_large: 413,
   unsupported: 415, forbidden: 403, challenge: 403, conflict: 409,
-  rate_limited: 429, unavailable: 503, disabled: 404,
+  unavailable: 503, disabled: 404,
 }
 
-export function inquiryResponse(code: InquiryCode, extra?: Pick<InquiryResult, 'id' | 'errors'>, status = statusByCode[code]) {
+export function inquiryResponse(code: RouteCode, extra?: Pick<InquiryResult, 'id' | 'errors'>, status = statusByCode[code]) {
   return Response.json({ code, message: inquiryMessages[code], ...extra }, {
     status,
-    headers: { 'Cache-Control': 'no-store', ...(code === 'rate_limited' ? { 'Retry-After': '60' } : {}) },
+    headers: { 'Cache-Control': 'no-store' },
   })
 }
 
@@ -69,7 +71,6 @@ async function readBody(request: Request, signal: AbortSignal) {
 
 export interface InquiryHandlerDependencies {
   store: StoreInquiry
-  limit: (request: Request) => Promise<'allow' | 'rate_limited' | 'unavailable'>
   verify: (token: string, signal: AbortSignal) => Promise<'allow' | 'challenge' | 'unavailable'>
 }
 
@@ -111,8 +112,6 @@ export function createInquiryHandler(origin: string, providers: InquiryHandlerDe
     }
 
     if (!token?.trim()) return inquiryResponse('challenge')
-    const limited = await providers.limit(request)
-    if (limited !== 'allow') return inquiryResponse(limited)
     const verified = await providers.verify(token, signal)
     if (verified !== 'allow') return inquiryResponse(verified)
     const inquiry = { id: id.toLowerCase(), name, phone, ...(email ? { email } : {}), serviceId, vehicleSize }

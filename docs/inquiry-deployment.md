@@ -1,6 +1,6 @@
 # DocDetail inquiry deployment
 
-DocDetail validates contact details and calculates the quote on the Next.js server. It applies the same-origin, honeypot, Vercel Firewall, and Turnstile checks before forwarding a signed request. The Google Apps Script Web App writes through SpreadsheetApp and attempts a MailApp notification only after reading back the complete row. The browser only communicates with DocDetail.
+DocDetail validates contact details and calculates the quote on the Next.js server. Vercel Firewall rate limits requests at the edge. The Next.js route applies same-origin, honeypot and Turnstile checks before forwarding a signed request. The Google Apps Script Web App writes through SpreadsheetApp and attempts a MailApp notification only after reading back the complete row. The browser only communicates with DocDetail.
 
 ## Manual Apps Script setup
 
@@ -26,7 +26,6 @@ DocDetail validates contact details and calculates the quote on the Next.js serv
 | `INQUIRY_APPS_SCRIPT_URL` | Google Web App URL with the form `https://script.google.com/macros/s/<deployment-id>/exec` |
 | `INQUIRY_APPS_SCRIPT_SECRET` | Shared secret. Keep it server-only |
 | `INQUIRY_TURNSTILE_SITE_KEY`, `INQUIRY_TURNSTILE_SECRET` | Hostname-restricted widget key and server-only Siteverify secret |
-| `INQUIRY_RATE_LIMIT_ID` | Existing published Vercel Firewall rate-limit rule ID |
 
 The website sends a JSON envelope with a timestamp, serialized operation and HMAC-SHA256 signature. The signature covers the operation, timestamp and inquiry fields. Apps Script rejects expired or invalid requests before opening the sheet. Exact signed replays are safe because writes are reserved by inquiry ID and receipts are read-only. Google Content Service returns a one-time redirect. The server follows the Google content redirect with a bodyless GET. [Content Service redirects](https://developers.google.com/apps-script/guides/content#redirects)
 
@@ -42,7 +41,13 @@ Malformed or expired envelopes are rejected before accessing Script Properties. 
 
 Create a client-owned widget restricted to the canonical production hostname. Configure the public site key and the private Siteverify secret separately. The backend checks the returned hostname and the `studio_inquiry` action. A retry or receipt check requires a fresh challenge. Verify that the client’s browser policy permits the Cloudflare script and frames if a stricter security policy is added. Only the intentionally public widget key is passed to the browser. [Cloudflare setup and Siteverify](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)
 
-In the same Vercel project, create a Firewall custom rule with an `@vercel/firewall` condition, choose a rate-limit ID, publish the rule, and set that ID as `INQUIRY_RATE_LIMIT_ID`. Reserve the ID for this application handler. Both submit and receipt share the same per-IP bucket. Start conservatively, for example five attempts per minute per IP, then verify the window, quota, shared-network impact, and that over-limit traffic gets `429`. Vercel tracks counters per region. A client reaching multiple regions can exceed the nominal single-region limit. Confirm that Vercel supplies the managed `x-real-ip` value and the SDK works on the canonical hostname. The code verifies the incoming Host against `INQUIRY_ORIGIN` before sending the SDK check. It uses the managed `x-real-ip` value for both SDK IP headers and passes only the existing Vercel authentication cookie to that verified host. An internal Next.js request URL does not determine the cookie scope. An SDK `not-found` means the edge endpoint returned HTTP 404. On Hobby, verify the project’s single published Rate Limit rule uses the `@vercel/firewall` condition and the same ID on the configured production host. It returns unavailable if the rule or valid proxy IP is missing or the limiter fails. Avoid putting a proxy in front of this setup without verifying the trusted IP boundary and SDK behavior. Never substitute a process-local rate counter. [Vercel Firewall SDK](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting-sdk)
+Publish the replacement rule before deploying the revision that removes the in-app limiter. In **DocDetail → Firewall → Configure**, edit the existing rate-limit rule on Hobby, which has one rate-limit rule per project:
+
+- Match **Request Path → Equals → `/api/inquiries`**. Keep the path free of query parameters so submissions and read-only receipts share the same limit.
+- Set **Rate Limit** with **IP** as the counting key. Keep the approved window and request count, or use five requests per minute per IP as a starting point if there is no approved limit.
+- Set **Then → Default (429)**. Save the rule, select **Review Changes**, and **Publish**. Keep Deployment Protection active.
+
+The rule executes at Vercel’s edge. In a protected smoke test, verify that both the form and receipt path hit the same per-IP bucket, over-limit requests return HTTP 429, and signed-out requests remain protected. The browser handles the status before reading the body and keeps the original inquiry reference for a retry with a fresh Turnstile challenge. [WAF rate limiting](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting) · [Rule conditions](https://vercel.com/docs/vercel-firewall/vercel-waf/rule-configuration)
 
 ## Request and response
 
@@ -60,7 +65,7 @@ Include the saved email when checking receipts for new records. Legacy records c
 | 404 | `disabled` | Demo mode, before request processing. |
 | 409 | `conflict` | The reference matches different recorded contact or selection fields. Contact the studio. |
 | 413, 415 | `too_large`, `unsupported` | Body too large or unsupported encoding/content type. |
-| 429 | `rate_limited` | Try again after the rate window. |
+| 429 | Vercel WAF response | Try again after the rate window. The body may be HTML or empty. |
 | 503 | `unavailable` | The endpoint could establish that this attempt did not start or complete a write. If retrying a previous uncertain attempt, keep using receipt checks. |
 
 ## Failure and retry
@@ -94,7 +99,7 @@ In the closeout review, Google Cloud showed the exact workload identity binding 
 
 The owner completed the protected Vercel Pro test on 12 December 2026. The medium **Чист салон** and **Корекция и защита** packages produced one aligned A–P record each, at **от 109 €** and **от 369 €**. Both showed **Ново** and **Приет от доставчика** with distinct Resend acceptance IDs. The owner confirmed exactly one corresponding Gmail notification for each inquiry. Separate read-only hosted checks observed invalid-challenge rejection and the configured Firewall rule returning HTTP 429. Sequential replay and receipt behavior passed automated checks and the authorized local run. The two hosted submissions used separate references.
 
-- The protected Firewall SDK call initially redirected to Vercel login. The backend now forwards only the existing Vercel session cookie to the same configured origin. Normal signed-out protection remains active.
+- The protected Firewall SDK call initially redirected to Vercel login. The historical adapter forwarded the existing Vercel session cookie to the same configured origin. Normal signed-out protection remains active.
 - Google STS initially rejected the Production identity because the WIF condition and service-account binding contained the digit one where the actual Vercel Project ID had a lowercase L. Both exact references were corrected. The team, Production restriction, issuer, default audience and role stayed the same. Retrieve or copy the actual ID directly for each client.
 - The first Sheets insertion detected a table starting in B and inserted a row with header formatting. Lookup missed the shifted ID and skipped email. The adapter now appends values by worksheet ID from column A, preserves preformatted rows, and requires a matching read-back before notification or confirmation. Legacy shifted records remain detectable during replay.
 
