@@ -4,7 +4,7 @@ DocDetail validates contact details and calculates the quote on the Next.js serv
 
 ## Manual Apps Script setup
 
-1. Prepare a private lead spreadsheet with the [existing A–P headers](./google-sheets-setup.md#column-order). For protected testing, use a separate spreadsheet and authorized test inbox. Copy the spreadsheet ID from its URL and confirm the exact tab name.
+1. Prepare a private lead spreadsheet with the [existing A–P headers](./google-sheets-setup.md#column-order) and new [customer confirmation columns R/S](./google-sheets-setup.md#customer-confirmation-columns). Preserve Q and existing data. For protected testing, use a separate spreadsheet and authorized test inbox. Copy the spreadsheet ID from its URL and confirm the exact tab name.
 2. Create one Apps Script project for the spreadsheet with the Google account that will operate the integration. Paste [apps-script/Code.gs](../apps-script/Code.gs) into `Code.gs`. Use the V8 runtime.
 3. Generate a shared secret privately with `openssl rand -hex 32`. Under **Project Settings → Script properties**, set the values below. Keep project editors limited to trusted operators because they can access Script Properties. [Script Properties](https://developers.google.com/apps-script/guides/properties)
 4. Use **Deploy → New deployment → Web app**. Choose **Execute as me** and **Who has access → Anyone**, including visitors without a Google sign-in. Authorize the spreadsheet and mail scopes with the deployment account. Copy the production URL ending in `/exec`. Google requires a reachable endpoint for this server-to-server setup. The script authenticates POSTs itself before opening the spreadsheet. If the Google Workspace administrator disallows anonymous Web App access, that account is incompatible with this setup. [Web app deployment](https://developers.google.com/apps-script/guides/web) · [Access settings](https://developers.google.com/apps-script/manifest/web-app-api-executable)
@@ -46,9 +46,9 @@ In the same Vercel project, create a Firewall custom rule with an `@vercel/firew
 
 ## Request and response
 
-`POST /api/inquiries` accepts same-origin UTF-8 JSON up to 4 KiB. It accepts a UUID v4 `id`, `name` up to 100 characters, `phone` up to 28 characters, `serviceId` up to 80 characters, `vehicleSize` for packages only (`small`, `medium`, `large`), a Turnstile `token` up to 2,048 characters and the optional empty `website` honeypot. New submissions require the Boolean field `privacyAcknowledged: true`. Read-only receipt checks can omit it. Extra properties are rejected. The server validates current selections and derives category, price, service labels and timestamps. The endpoint stores no challenge token or IP in Sheets.
+`POST /api/inquiries` accepts same-origin UTF-8 JSON up to 4 KiB. It accepts a UUID v4 `id`, `name` up to 100 characters, `phone` up to 28 characters, `serviceId` up to 80 characters, `vehicleSize` for packages only (`small`, `medium`, `large`), a single `email` up to 254 characters, a Turnstile `token` up to 2,048 characters and the optional empty `website` honeypot. New submissions require the Boolean field `privacyAcknowledged: true`. Read-only receipt checks can omit it. Extra properties are rejected. The server validates current selections and derives category, price, service labels and timestamps. The endpoint stores no challenge token or IP in Sheets.
 
-Send the same inquiry fields with a fresh token to `POST /api/inquiries?receipt=1` for a read-only check. The response is uncached JSON with a stable `code` and a Bulgarian `message`. It may include validation `errors` or the already-known `id`. It returns no contacts or stored lead details.
+Include the saved email when checking receipts for new records. Legacy records can still be checked without an email. Send the same inquiry fields with a fresh token to `POST /api/inquiries?receipt=1` for a read-only check. The response is uncached JSON with a stable `code` and a Bulgarian `message`. It may include validation `errors` or the already-known `id`. It returns no contacts or stored lead details.
 
 | HTTP | Code | Meaning |
 |---|---|---|
@@ -74,8 +74,8 @@ Apps Script uses one project lock for the ID check, write, flush and read-back. 
 ## Protected verification
 
 1. Use synthetic data with a protected Production-scoped test target and an isolated Apps Script project, spreadsheet and authorized recipient list. Keep noindex set.
-2. Submit one inquiry and check that A–P contain the expected contact data, quote and status. Check the authorized inbox separately using the inquiry ID.
-3. Verify that repeating the same reference with a fresh challenge and running a read-only receipt both return acceptance without a second row or notification. Check invalid challenges and the Firewall limit in the protected target.
+2. Submit one inquiry and check that A–P contain the expected contact data and quote, and that R/S contain the customer email and confirmation status. Check both the studio inbox and the synthetic customer inbox separately using the inquiry ID.
+3. Verify that repeating the same reference with a fresh challenge and running a read-only receipt both return acceptance without a second row, studio notification, or customer confirmation. Check invalid challenges and the Firewall limit in the protected target.
 4. Review the sheet and MailApp status with the operator. Record the deployment reference, test outcome and cleanup. See the [handover guide](./client-handover.md) for the owner's live cutover.
 
 ## Production activation and handover

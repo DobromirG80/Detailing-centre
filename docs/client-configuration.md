@@ -37,6 +37,8 @@ Record each decision, its evidence, the approving owner and the approval date in
 | Provider locations and any applicable international transfers and safeguards | `transfers`. Confirm account terms and safeguards before making publication claims. |
 | Hosting logs, authentication, Firewall, Turnstile, and browser cookies/storage before and after interaction | `technicalProcessing`, `browserStorage`. Verify settings on the actual protected client deployment. Confirm the need for any consent and the applicable Bulgarian rules with the client and legal reviewer as needed. |
 
+For the production privacy draft, include the required email address, the confirmation purpose, the stored confirmation status and how those records and mailbox copies are retained. Confirm which providers and operator inboxes receive inquiry data before approving the production wording.
+
 The template explains the form's required fields and supports these additional disclosures. Missing optional fields are omitted from the page. That omission does not approve the client notice or change the inquiry activation rules. Keep optional tracking absent by default. Confirm the workflow for access, correction and deletion across the Sheet, mailbox, Apps Script records and any authorized export. [GDPR](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng) · [EDPB guidance on device storage/access](https://www.edpb.europa.eu/documents/guideline/guidelines-22023-on-technical-scope-of-art-53-of-eprivacy-directive_en)
 
 ## Search indexing and crawler preferences

@@ -15,6 +15,14 @@ The script attempts one plain-text Bulgarian notification after storage is confi
 
 Column L stays blank for new inquiries. MailApp's send method returns no email ID or delivery result. Quota and notification failures leave the inquiry available in the private sheet. [MailApp return values and quota](https://developers.google.com/apps-script/reference/mail/mail-app)
 
+## Customer confirmation
+
+The script sends a separate plain-text Bulgarian receipt to the single customer email saved in R. It includes the customer name, selected service and inquiry reference, and explains that the studio will contact them to arrange details. The studio notification runs first and retains its fixed recipients. Customer mail stops when 10 or fewer daily recipient slots remain, leaving a quota reserve for studio notifications.
+
+Column S tracks the customer attempt independently. It uses the same quota, error, and review statuses as K when applicable. «Пропуснато · скорошно потвърждение» means a recent inquiry already reserved a confirmation attempt for the same address. The script permits at most one automatic attempt per address per hour, ignoring address case, and records the decision under the sheet lock. «Проверка на лимита · за проверка» means the script could not verify the cooldown and skipped customer mail. Separate addresses or aliases may be treated separately. The existing Turnstile and Firewall controls still apply.
+
+A customer confirmation is attempted only for a newly confirmed row. Replays and receipt checks never resend it. A normal MailApp return records «Прието за изпращане» in S. Confirm inbox arrival separately during protected testing.
+
 ## Business-day review
 
 1. Review the private sheet for new leads and rows with quota, configuration, or review statuses. Follow up from the sheet even if no email is visible.

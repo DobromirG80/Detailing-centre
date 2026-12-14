@@ -6,6 +6,12 @@ const LEAD_HEADERS = [
 ];
 
 const REVIEW = 'За проверка';
+const CUSTOMER_HEADERS = ['Имейл на клиента', 'Статус на потвърждението'];
+const CUSTOMER_EMAIL_COLUMN = 18;
+const CUSTOMER_STATUS_COLUMN = 19;
+const STUDIO_QUOTA_RESERVE = 10;
+const CUSTOMER_COOLDOWN_MS = 60 * 60 * 1000;
+const CUSTOMER_THROTTLED = 'Пропуснато · скорошно потвърждение';
 const UUID_V4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const SIGNATURE = /^[a-f0-9]{64}$/;
 const TIMESTAMP_WINDOW_MS = 5 * 60 * 1000;
@@ -29,7 +35,12 @@ function doPost(event) {
   const { operation, inquiry } = envelope.command;
   inquiry.id = inquiry.id.toLowerCase();
   const result = recordInquiry_(props, operation, inquiry);
-  if (result.status === 'created') notify_(props, result.sheet, inquiry);
+  if (result.status === 'created') {
+    notify_(result.sheet, inquiry, 11, () => sendNotification_(props, inquiry));
+    if (result.confirmCustomer) {
+      notify_(result.sheet, inquiry, CUSTOMER_STATUS_COLUMN, () => sendCustomerConfirmation_(inquiry));
+    }
+  }
   return reply_(result.status, inquiry.id);
 }
 
@@ -94,11 +105,22 @@ function validCommand_(command) {
     || typeof lead.serviceId !== 'string' || !/^[a-z0-9-]{1,80}$/.test(lead.serviceId)
     || (lead.vehicleSize !== undefined && !['small', 'medium', 'large'].includes(lead.vehicleSize))) return false;
 
+  if (lead.email !== undefined && !validCustomerEmail_(lead.email)) return false;
   if (command.operation === 'receipt') return true;
+  if (!lead.email) return false;
   return [lead.localTime, lead.category, lead.serviceName, lead.quote]
     .every(value => typeof value === 'string' && value.trim().length > 0 && value.length <= 500)
     && typeof lead.vehicleLabel === 'string' && lead.vehicleLabel.length <= 500
     && typeof lead.savedAt === 'string' && isUtc_(lead.savedAt) && typeof lead.priced === 'boolean';
+}
+
+// Keep this single-mailbox format aligned with normalizeInquiryEmail in the website.
+function validCustomerEmail_(email) {
+  if (typeof email !== 'string' || email.length > 254 || /[\p{Cc}\p{Cf}]/u.test(email)) return false;
+  const [local, domain, extra] = email.split('@');
+  return extra === undefined && local.length <= 64 && !!domain
+    && /^[a-z0-9_+'%=-]+(?:\.[a-z0-9_+'%=-]+)*$/i.test(local)
+    && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain);
 }
 
 function isUtc_(value) {
@@ -122,6 +144,9 @@ function recordInquiry_(props, operation, inquiry) {
     const previous = findInquiry_(sheet, inquiry.id, lastRow);
     if (previous) return { status: readReceipt_(previous.cells, inquiry) };
     if (operation === 'receipt') return { status: 'pending' };
+    if (sheet.getMaxColumns() < CUSTOMER_STATUS_COLUMN
+      || !sheet.getRange(1, CUSTOMER_EMAIL_COLUMN, 1, CUSTOMER_HEADERS.length).getValues()[0]
+        .every((value, index) => value === CUSTOMER_HEADERS[index])) return { status: 'unavailable' };
 
     const reservation = 'pending-write:' + inquiry.id;
     const reservations = props.getProperties();
@@ -137,7 +162,13 @@ function recordInquiry_(props, operation, inquiry) {
     const rowIndex = lastReservedRow + 1;
     const maxRows = sheet.getMaxRows();
     if (rowIndex > maxRows) sheet.insertRowsAfter(maxRows, rowIndex - maxRows);
-    const values = leadRow_(inquiry);
+    let customerStatus = 'Проверка на лимита · за проверка';
+    try {
+      customerStatus = canConfirmCustomer_(sheet, inquiry.email, lastRow) ? REVIEW : CUSTOMER_THROTTLED;
+    } catch {
+      console.error('[inquiry] customer-mail-cooldown');
+    }
+    const values = leadRow_(inquiry, customerStatus);
     const text = values.map(value => SpreadsheetApp.newRichTextValue().setText(value).build());
     const range = sheet.getRange(rowIndex, 1, 1, values.length);
 
@@ -153,7 +184,7 @@ function recordInquiry_(props, operation, inquiry) {
     } catch {
       console.error('[inquiry] reservation-cleanup');
     }
-    return { status: 'created', sheet };
+    return { status: 'created', sheet, confirmCustomer: customerStatus === REVIEW };
   } catch {
     console.error('[inquiry] sheet-unconfirmed');
     return { status: 'pending' };
@@ -168,7 +199,8 @@ function findInquiry_(sheet, id, lastRow) {
     .matchEntireCell(true).matchCase(false).findNext();
   if (aligned) {
     const row = aligned.getRow();
-    return { row, cells: sheet.getRange(row, 1, 1, LEAD_HEADERS.length).getValues()[0], shifted: false };
+    const width = sheet.getMaxColumns() >= CUSTOMER_EMAIL_COLUMN ? CUSTOMER_EMAIL_COLUMN : LEAD_HEADERS.length;
+    return { row, cells: sheet.getRange(row, 1, 1, width).getValues()[0], shifted: false };
   }
 
   // Keep old B–Q records readable without modifying them.
@@ -186,28 +218,43 @@ function readReceipt_(cells, inquiry) {
   if (typeof id !== 'string' || id.toLowerCase() !== inquiry.id || ![localTime, name, phone, category, serviceName, serviceId, quote]
     .every(value => typeof value === 'string' && value.length > 0)
     || !isUtc_(savedAt) || !['', 'small', 'medium', 'large'].includes(size)) return 'pending';
+  const storedEmail = cells[CUSTOMER_EMAIL_COLUMN - 1];
+  if (storedEmail && !validCustomerEmail_(storedEmail)) return 'pending';
+  // Older rows had no customer email and can still be checked with their original identity.
   return name === inquiry.name && phone === inquiry.phone && serviceId === inquiry.serviceId
-    && size === (inquiry.vehicleSize || '') ? 'accepted' : 'conflict';
+    && (!storedEmail || storedEmail === inquiry.email) && size === (inquiry.vehicleSize || '') ? 'accepted' : 'conflict';
 }
 
-function leadRow_(lead) {
+function canConfirmCustomer_(sheet, email, lastRow) {
+  if (lastRow < 2) return true;
+  const cutoff = Date.now() - CUSTOMER_COOLDOWN_MS;
+  const matches = sheet.getRange(2, CUSTOMER_EMAIL_COLUMN, lastRow - 1, 1).createTextFinder(email)
+    .matchEntireCell(true).matchCase(false).findAll();
+  return !matches.some(cell => {
+    const values = sheet.getRange(cell.getRow(), 13, 1, 7).getValues()[0];
+    return isUtc_(values[0]) && Date.parse(values[0]) >= cutoff && values[6] !== CUSTOMER_THROTTLED;
+  });
+}
+
+function leadRow_(lead, customerStatus) {
   return [
     lead.id, lead.localTime, lead.name, lead.phone, lead.category, lead.serviceName,
     lead.vehicleLabel, lead.priced ? lead.quote : '', 'Ново', '', REVIEW, '',
     lead.savedAt, lead.serviceId, lead.vehicleSize || '', lead.quote,
+    '', lead.email, customerStatus,
   ];
 }
 
-function notify_(props, sheet, lead) {
+function notify_(sheet, lead, column, send) {
   let status = 'Грешка в MailApp · за проверка';
   try {
-    status = sendNotification_(props, lead);
+    status = send();
   } catch {
     console.error('[inquiry] notification-unconfirmed');
   }
 
   try {
-    updateNotification_(sheet, lead, status);
+    updateNotification_(sheet, lead, column, status);
   } catch {
     console.error('[inquiry] notification-status');
   }
@@ -239,14 +286,38 @@ function sendNotification_(props, lead) {
   return 'Прието за изпращане';
 }
 
-function updateNotification_(sheet, lead, status) {
+function sendCustomerConfirmation_(lead) {
+  if (MailApp.getRemainingDailyQuota() <= STUDIO_QUOTA_RESERVE) return 'Лимит на MailApp';
+  MailApp.sendEmail({
+    to: lead.email,
+    subject: 'Получихме запитването ти · DocDetail',
+    body: [
+      'Здравейте, ' + lead.name + ',',
+      '',
+      'Благодарим за запитването до DocDetail. Получихме го и ще се свържем с Вас, за да уточним подробностите.',
+      '',
+      'Избрана услуга или пакет: ' + lead.serviceName,
+      'Номер на запитването: ' + lead.id,
+      '',
+      'Това съобщение потвърждава получаването на запитването. Час ще бъде уговорен отделно.',
+      '',
+      'Поздрави,',
+      'Екипът на DocDetail',
+    ].join('\n'),
+  });
+  return 'Прието за изпращане';
+}
+
+function updateNotification_(sheet, lead, column, status) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(LOCK_WAIT_MS)) return;
   try {
     const saved = findInquiry_(sheet, lead.id, sheet.getLastRow());
-    if (!saved || saved.shifted || saved.cells[10] !== REVIEW || saved.cells[12] !== lead.savedAt
+    if (!saved || saved.shifted || saved.cells[12] !== lead.savedAt
       || readReceipt_(saved.cells, lead) !== 'accepted') return;
-    sheet.getRange(saved.row, 11).setValue(status);
+    const cell = sheet.getRange(saved.row, column);
+    if (cell.getValue() !== REVIEW) return;
+    cell.setValue(status);
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();

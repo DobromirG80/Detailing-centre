@@ -1,8 +1,8 @@
 import { inquiryCopy } from '../../config/site'
 
-export const contactLimits = { name: 100, phone: 28 }
+export const contactLimits = { name: 100, phone: 28, email: 254 }
 export const turnstileAction = 'studio_inquiry'
-export type ContactField = 'name' | 'phone'
+export type ContactField = 'name' | 'phone' | 'email'
 
 export function normalizeContact(name: string, phone: string) {
   const cleanName = name.normalize('NFC').trim().replace(/ +/g, ' ')
@@ -21,4 +21,15 @@ export function normalizeContact(name: string, phone: string) {
   }
 
   return { name: cleanName, phone: (cleanPhone.startsWith('+') ? '+' : '') + digits, errors }
+}
+
+// Conservative single-mailbox format, shared by the client and the inquiry route.
+export function normalizeInquiryEmail(value: string) {
+  if (value.length > contactLimits.email || /[\p{Cc}\p{Cf}]/u.test(value)) return
+  const email = value.trim()
+  const [local, domain, extra] = email.split('@')
+  if (extra !== undefined || !domain || local.length > 64
+    || !/^[a-z0-9_+'%=-]+(?:\.[a-z0-9_+'%=-]+)*$/i.test(local)
+    || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(domain)) return
+  return `${local}@${domain.toLowerCase()}`
 }

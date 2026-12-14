@@ -81,6 +81,7 @@
 }
 .inquiry-service > .inquiry-quote svg { width: 12px; height: 12px; flex: none; }
 .inquiry-contact-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.inquiry-contact-email { grid-column: 1 / -1; }
 .inquiry-contact-field { min-width: 0; }
 .inquiry-contact-field input { width: 100%; min-width: 0; min-height: 45px; border-color: #676767; background: var(--background); font-size: 14px; }
 .inquiry-contact-field input::placeholder { color: var(--muted-foreground); opacity: 1; }

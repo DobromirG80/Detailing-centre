@@ -10,7 +10,7 @@ import type { InquiryCommand, Lead } from '../lib/inquiries/submit'
 
 const origin = 'https://studio.example.test'
 const id = 'c0d5df70-aab8-470e-80ec-ec4504a67d16'
-const payload = { id, name: '  Примерно  Име  ', phone: '080 (000) 0000', serviceId: 'deep-clean', token: 'test-challenge', privacyAcknowledged: true }
+const payload = { id, name: '  Примерно  Име  ', phone: '080 (000) 0000', email: 'Customer@EXAMPLE.test', serviceId: 'deep-clean', token: 'test-challenge', privacyAcknowledged: true }
 const settings: ProductionSettings = {
   origin, appsScriptUrl: 'https://script.google.com/macros/s/fixture-deployment/exec',
   appsScriptSecret: 'a'.repeat(64),
@@ -198,7 +198,7 @@ test('a retryable storage response allows another submission with the same ID an
 
 test('receipt sends only normalized identity and remains available for a retired catalog selection', async () => {
   const { handle, commands } = setup()
-  const input = { ...payload, id: id.toUpperCase(), serviceId: 'old-package', vehicleSize: 'small', privacyAcknowledged: undefined }
+  const input = { ...payload, id: id.toUpperCase(), serviceId: 'old-package', vehicleSize: 'small', email: undefined, privacyAcknowledged: undefined }
   const response = await expectResponse(await handle(request(input, { query: '?receipt=1' })), 200, 'accepted')
   assert.equal(response.id, input.id)
   assert.deepEqual(commands, [{
@@ -262,4 +262,15 @@ test('Vercel rate checking keeps its canonical host, scoped session, and fail-cl
   })), 'allow')
   const unavailable = vercelRateLimit(settings, async () => { throw new Error('outage fixture') })
   assert.equal(await unavailable(request(payload, { headers: { 'x-real-ip': '192.0.2.1' } })), 'unavailable')
+})
+
+test('customer email is required, normalized and forwarded with new submissions and receipts', async () => {
+  const { handle, commands } = setup()
+  for (const email of [undefined, '', 'a@example.test,b@example.test', 'a@example.test\r\nBcc: b@example.test', 'Name <a@example.test>', 'a..b@example.test']) {
+    await expectResponse(await handle(request({ ...payload, email })), 400, 'invalid')
+  }
+  assert.equal(commands.length, 0)
+  await expectResponse(await handle(request()), 201, 'accepted')
+  await expectResponse(await handle(request(payload, { query: '?receipt=1' })), 200, 'accepted')
+  assert.deepEqual(commands.map(({ inquiry }) => inquiry.email), ['Customer@example.test', 'Customer@example.test'])
 })

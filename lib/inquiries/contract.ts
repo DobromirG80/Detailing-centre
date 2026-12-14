@@ -7,6 +7,7 @@ export interface InquiryPayload {
   id: string
   name: string
   phone: string
+  email?: string
   serviceId: string
   vehicleSize?: VehicleSize
   token: string

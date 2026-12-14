@@ -27,6 +27,17 @@ Put these exact headers in row 1 and keep the order fixed. The default sheet tab
 
 Add a dropdown for I with «Ново», «Свързан», «Потвърдено» and «Отказано». Keep I and J editable by lead reviewers and protect the original data and internal fields. Use filter views so rows do not move during live writes. Keep the spreadsheet private and review any exports that could reinterpret text as numbers or formulas.
 
+## Customer confirmation columns
+
+Before enabling the new Apps Script version, add the following exact headers in row 1. Keep A–P unchanged. Leave Q as-is because legacy rows shifted to B–Q may still use it. If R or S already contains unrelated data, move that data to a separate tab before assigning these columns.
+
+| Column | Header | Purpose |
+|---|---|---|
+| R | Имейл на клиента | Customer email stored as text |
+| S | Статус на потвърждението | Customer confirmation attempt status |
+
+New rows include the email and customer status in the same write as the original inquiry fields. K still tracks studio mail, and L retains existing historical references. Legacy rows remain unchanged and can still be checked with their original identity. Protect R and S with the same access and retention rules as the other inquiry fields.
+
 ## Duplicate rows and review
 
 Use one Apps Script project as the only automated writer for each lead tab. The script lock covers the ID lookup, append, flush and read-back. For old B–Q rows, the script can verify matching receipts when A is blank and the stored row validates. It never rewrites those rows. The same inquiry ID and normalized name, phone, service and size are required for an accepted receipt. A different ID is a separate submission.

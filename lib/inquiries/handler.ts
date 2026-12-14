@@ -1,7 +1,7 @@
 import 'server-only'
 import { z } from 'zod'
 import { inquiryCopy } from '../../config/site'
-import { contactLimits, normalizeContact } from './contact'
+import { contactLimits, normalizeContact, normalizeInquiryEmail } from './contact'
 import { inquiryMessages, type InquiryCode, type InquiryResult } from './contract'
 import { createLead, resolveSelection, type StoreInquiry } from './submit'
 
@@ -10,6 +10,7 @@ const inputSchema = z.strictObject({
   id: z.uuidv4(),
   name: z.string().max(contactLimits.name),
   phone: z.string().max(contactLimits.phone),
+  email: z.string().max(contactLimits.email).optional(),
   serviceId: z.string().min(1).max(80),
   vehicleSize: z.enum(['small', 'medium', 'large']).optional(),
   token: z.string().max(2048).optional(),
@@ -99,9 +100,12 @@ export function createInquiryHandler(origin: string, providers: InquiryHandlerDe
 
     const { name, phone, errors } = normalizeContact(parsed.data.name, parsed.data.phone)
     const selection = operation === 'submit' ? resolveSelection(serviceId, vehicleSize) : undefined
-    if (errors.name || errors.phone || (operation === 'submit' && !selection)) {
+    const email = parsed.data.email === undefined ? undefined : normalizeInquiryEmail(parsed.data.email)
+    const emailInvalid = (operation === 'submit' || parsed.data.email !== undefined) && !email
+    if (errors.name || errors.phone || emailInvalid || (operation === 'submit' && !selection)) {
       return inquiryResponse('invalid', { errors: {
         ...errors,
+        ...(emailInvalid ? { email: inquiryCopy.emailError } : {}),
         ...(!selection && operation === 'submit' ? { selection: 'Избери налична услуга и подходящ размер.' } : {}),
       } })
     }
@@ -111,9 +115,9 @@ export function createInquiryHandler(origin: string, providers: InquiryHandlerDe
     if (limited !== 'allow') return inquiryResponse(limited)
     const verified = await providers.verify(token, signal)
     if (verified !== 'allow') return inquiryResponse(verified)
-    const inquiry = { id: id.toLowerCase(), name, phone, serviceId, vehicleSize }
-    const result = await providers.store(selection
-      ? { operation: 'submit', inquiry: createLead(inquiry, selection) }
+    const inquiry = { id: id.toLowerCase(), name, phone, ...(email ? { email } : {}), serviceId, vehicleSize }
+    const result = await providers.store(selection && email
+      ? { operation: 'submit', inquiry: createLead({ ...inquiry, email }, selection) }
       : { operation: 'receipt', inquiry }, signal)
 
     if (result === 'created') return inquiryResponse('accepted', { id }, 201)

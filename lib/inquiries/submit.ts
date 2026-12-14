@@ -8,6 +8,7 @@ export interface Lead {
   localTime: string
   name: string
   phone: string
+  email: string
   category: string
   serviceId: string
   serviceName: string
@@ -17,7 +18,7 @@ export interface Lead {
   priced: boolean
 }
 
-export type LeadIdentity = Pick<Lead, 'id' | 'name' | 'phone' | 'serviceId' | 'vehicleSize'>
+export type LeadIdentity = Pick<Lead, 'id' | 'name' | 'phone' | 'serviceId' | 'vehicleSize'> & { email?: string }
 export type InquiryCommand =
   | { operation: 'submit'; inquiry: Lead }
   | { operation: 'receipt'; inquiry: LeadIdentity }
@@ -57,6 +58,6 @@ export function resolveSelection(serviceId: string, vehicleSize?: VehicleSize): 
   }
 }
 
-export function createLead(inquiry: LeadIdentity, selection: Selection, now = new Date()): Lead {
+export function createLead(inquiry: LeadIdentity & { email: string }, selection: Selection, now = new Date()): Lead {
   return { ...inquiry, ...selection, savedAt: now.toISOString(), localTime: sofiaTime.format(now) }
 }

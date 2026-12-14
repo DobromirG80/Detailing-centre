@@ -13,13 +13,13 @@ const redirect = 'https://script.googleusercontent.com/macros/echo?token=fixture
 const signal = new AbortController().signal
 const source = readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8')
 const lead: Lead = {
-  id: 'c0d5df70-aab8-470e-80ec-ec4504a67d16', localTime: '2026-12-14 12:00', savedAt: '2026-12-14T10:00:00.000Z',
-  name: 'Тестови Данни', phone: '0800000000', category: 'Пакети', serviceName: 'Чист салон', serviceId: 'interior',
+  id: 'c0d5df70-aab8-470e-80ec-ec4504a67d16', localTime: '2026-12-14 12:00', savedAt: new Date().toISOString(),
+  name: 'Тестови Данни', phone: '0800000000', email: 'customer@example.test', category: 'Пакети', serviceName: 'Чист салон', serviceId: 'interior',
   vehicleLabel: 'Средна · седан или комби', vehicleSize: 'medium', quote: 'от 109 €', priced: true,
 }
 const submit = { operation: 'submit', inquiry: lead } satisfies InquiryCommand
 const receipt = {
-  operation: 'receipt', inquiry: { id: lead.id, name: lead.name, phone: lead.phone, serviceId: lead.serviceId, vehicleSize: lead.vehicleSize },
+  operation: 'receipt', inquiry: { id: lead.id, name: lead.name, phone: lead.phone, email: lead.email, serviceId: lead.serviceId, vehicleSize: lead.vehicleSize },
 } satisfies InquiryCommand
 
 function fixture() {
@@ -29,7 +29,7 @@ function fixture() {
     locked: boolean; quota: number; maxRows: number; appended: number; flushed: number; mailAttempts: number;
     secretReads: number; propertyAccesses: number; cacheReads: number; cacheTime: number; cacheFailure?: boolean;
     beforeWrite?: () => void; beforeMail?: () => void; failMail?: boolean; failStatus?: boolean; failFlush?: boolean;
-  } = { locked: false, quota: 10, maxRows: 2, appended: 0, flushed: 0, mailAttempts: 0, secretReads: 0, propertyAccesses: 0, cacheReads: 0, cacheTime: 0 }
+  } = { locked: false, quota: 100, maxRows: 2, appended: 0, flushed: 0, mailAttempts: 0, secretReads: 0, propertyAccesses: 0, cacheReads: 0, cacheTime: 0 }
   const properties = new Map([
     ['INQUIRY_APPS_SCRIPT_SECRET', secret], ['INQUIRY_SHEET_ID', 'fixture-sheet'],
     ['INQUIRY_NOTIFICATION_RECIPIENTS', 'owner@example.test, admin@example.test,owner@example.test'],
@@ -44,7 +44,7 @@ function fixture() {
       setRichTextValues(values: string[][]) {
         assert(state.locked)
         assert.equal(col, 1)
-        assert.equal(width, 16)
+        assert.equal(width, 19)
         assert.equal(properties.get('pending-write:' + values[0][0]), String(row))
         state.beforeWrite?.()
         state.appended++
@@ -52,7 +52,7 @@ function fixture() {
       },
       setValue(value: string) {
         assert(state.locked)
-        assert.equal(col, 11)
+        assert([11, 19].includes(col))
         if (state.failStatus) throw new Error('status fixture')
         rows[row - 1][col - 1] = value
       },
@@ -74,7 +74,7 @@ function fixture() {
     headers: string[]
   }
   const cache = new Map<string, { value: string; expiresAt: number }>()
-  const script = runInNewContext(source + '\n;({ invoke: doPost, headers: LEAD_HEADERS });', {
+  const script = runInNewContext(source + '\n;({ invoke: doPost, headers: [...LEAD_HEADERS, "", ...CUSTOMER_HEADERS] });', {
     CacheService: { getScriptCache: () => ({
       get: (key: string) => {
         state.cacheReads++
@@ -116,7 +116,7 @@ function fixture() {
         return { getSheetByName: (name: string) => {
           assert.equal(name, 'Запитвания')
           return {
-            getRange: range, getLastRow: () => rows.length, getMaxRows: () => state.maxRows,
+            getRange: range, getMaxColumns: () => 26, getLastRow: () => rows.length, getMaxRows: () => state.maxRows,
             insertRowsAfter: (_after: number, count: number) => { state.maxRows += count },
           }
         } }
@@ -154,7 +154,7 @@ function fixture() {
   return { rows, sent, state, properties, scriptFetch, store }
 }
 
-test('verified storage uses A–P, keeps text phone, fixes recipients and allows a matching read-only receipt during mail', async () => {
+test('customer confirmation follows verified storage, preserves studio mail and is not repeated by receipts or replay', async () => {
   const { rows, sent, store, state, properties } = fixture()
   let inFlightReceipt: ReturnType<typeof store> | undefined
   let replayDuringMail: ReturnType<typeof store> | undefined
@@ -175,18 +175,23 @@ test('verified storage uses A–P, keeps text phone, fixes recipients and allows
   assert.equal(properties.has('pending-write:' + lead.id), false)
   assert.deepEqual(rows[1], [
     lead.id, lead.localTime, lead.name, '0800000000', 'Пакети', 'Чист салон', lead.vehicleLabel, 'от 109 €',
-    'Ново', '', 'Прието за изпращане', '', lead.savedAt, 'interior', 'medium', 'от 109 €',
+    'Ново', '', 'Прието за изпращане', '', lead.savedAt, 'interior', 'medium', 'от 109 €', '', lead.email, 'Прието за изпращане',
   ])
-  assert.equal(sent.length, 1)
+  assert.equal(sent.length, 2)
   assert.equal(sent[0].to, 'owner@example.test,admin@example.test')
   assert.match(sent[0].body, /0800000000/)
+  assert.equal(sent[1].to, lead.email)
+  assert(sent[1].body.includes(lead.name) && sent[1].body.includes(lead.serviceName))
+  assert.match(sent[1].body, /Час ще бъде уговорен отделно/)
+  assert.equal(await store({ ...receipt, inquiry: { ...receipt.inquiry, email: 'different@example.test' } }, signal), 'conflict')
+  assert.equal(await store({ ...receipt, inquiry: { ...receipt.inquiry, email: undefined } }, signal), 'conflict')
 })
 
 test('quota, MailApp exceptions and status write failures preserve the lead and never reattempt email', async () => {
   for (const [failure, status, attempts] of [
     [{ quota: 1 }, 'Лимит на MailApp', 0],
-    [{ failMail: true }, 'Грешка в MailApp · за проверка', 1],
-    [{ failStatus: true }, 'За проверка', 1],
+    [{ failMail: true }, 'Грешка в MailApp · за проверка', 2],
+    [{ failStatus: true }, 'За проверка', 2],
   ] as const) {
     const { state, rows, store } = fixture()
     Object.assign(state, failure)
@@ -209,7 +214,7 @@ test('an ambiguous write reserves the ID and an eventual read-back confirms it w
   assert.equal(await store(submit, signal), 'pending')
   assert.equal(await store(receipt, signal), 'pending')
   state.failFlush = false
-  const anotherLead = { ...lead, id: 'c7234382-85de-478b-909f-b13bedd97f1f' }
+  const anotherLead = { ...lead, id: 'c7234382-85de-478b-909f-b13bedd97f1f', email: 'other@example.test' }
   assert.equal(await store({ operation: 'submit', inquiry: anotherLead }, signal), 'created')
   assert.equal(rows[2][0], anotherLead.id)
   rows[1] = persisted
@@ -217,16 +222,21 @@ test('an ambiguous write reserves the ID and an eventual read-back confirms it w
   assert.equal(await store(receipt, signal), 'accepted')
   assert.equal(await store(submit, signal), 'accepted')
   assert.equal(state.appended, 2)
-  assert.equal(state.mailAttempts, 1)
+  assert.equal(state.mailAttempts, 2)
 })
 
-test('legacy shifted rows and header mismatches are recognized without writes', async () => {
+test('legacy aligned and shifted rows still support receipts without customer email', async () => {
   const { store, rows, state } = fixture()
   assert.equal(await store(receipt, signal), 'pending')
+  const originalReceipt = { ...receipt, inquiry: { ...receipt.inquiry, email: undefined } }
+  rows.push([lead.id, lead.localTime, lead.name, lead.phone, lead.category, lead.serviceName,
+    lead.vehicleLabel, lead.quote, 'Свързан', '', '', '', lead.savedAt, lead.serviceId, 'medium', lead.quote])
+  assert.equal(await store(originalReceipt, signal), 'accepted')
+  rows.pop()
   rows.push(['', lead.id.toUpperCase(), lead.localTime, lead.name, lead.phone, lead.category, lead.serviceName,
     lead.vehicleLabel, lead.quote, 'Свързан', 'Бележка', 'Исторически статус', 'исторически-id', lead.savedAt,
     lead.serviceId, 'medium', lead.quote])
-  assert.equal(await store(receipt, signal), 'accepted')
+  assert.equal(await store(originalReceipt, signal), 'accepted')
   assert.equal(await store(submit, signal), 'accepted')
   assert.equal(state.appended, 0)
   assert.equal(state.mailAttempts, 0)
@@ -311,4 +321,40 @@ test('adapter follows only the Google content redirect as a bodyless GET and rej
   }
   const unavailable = appsScriptStore(settings, async () => { throw new Error('network fixture') })
   assert.equal(await unavailable(submit, signal), 'pending')
+})
+
+test('customer confirmation cooldown preserves new inquiries and the studio notification', async () => {
+  const { store, rows, sent } = fixture()
+  assert.equal(await store(submit, signal), 'created')
+  const another = { ...lead, id: 'c7234382-85de-478b-909f-b13bedd97f1f', email: 'Customer@example.test' }
+  assert.equal(await store({ operation: 'submit', inquiry: another }, signal), 'created')
+  assert.equal(rows[2][18], 'Пропуснато · скорошно потвърждение')
+  assert.equal(sent.length, 3)
+  assert.equal(sent[2].to, 'owner@example.test,admin@example.test')
+})
+
+test('customer confirmation failure and quota reserve leave storage and studio mail successful', async () => {
+  for (const mode of ['failure', 'quota']) {
+    const { store, rows, state, sent } = fixture()
+    if (mode === 'quota') state.quota = 10
+    else state.beforeMail = () => { state.failMail = state.mailAttempts === 2 }
+    assert.equal(await store(submit, signal), 'created')
+    assert.equal(await store(receipt, signal), 'accepted')
+    assert.equal(await store(submit, signal), 'accepted')
+    assert.equal(rows[1][10], 'Прието за изпращане')
+    assert.equal(rows[1][18], mode === 'quota' ? 'Лимит на MailApp' : 'Грешка в MailApp · за проверка')
+    assert.equal(sent.length, 1)
+    assert.equal(state.mailAttempts, mode === 'quota' ? 1 : 2)
+  }
+})
+
+test('signed customer email with header injection and missing migration headers prevent new writes', async () => {
+  const { rows, state, store } = fixture()
+  for (const email of ['a@example.test,b@example.test', 'a@example.test\r\nCc: b@example.test']) {
+    assert.equal(await store({ operation: 'submit', inquiry: { ...lead, email } }, signal), 'unavailable')
+  }
+  rows[0][18] = 'wrong header'
+  assert.equal(await store(submit, signal), 'unavailable')
+  assert.equal(state.appended, 0)
+  assert.equal(state.mailAttempts, 0)
 })

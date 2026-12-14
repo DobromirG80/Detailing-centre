@@ -48,7 +48,7 @@ export function ContactSection({ section }: { section: ActiveSection }) {
                   {phoneLabel && (contact.phone ? (
                     <a className="inquiry-contact-row" href={`tel:${contact.phone.number}`}>
                       <span className="inquiry-contact-icon"><Phone aria-hidden="true" /></span>
-                      <span><small>{inquiryCopy.contact}</small><strong>{phoneLabel}</strong></span>
+                      <span><small>{contact.name ?? inquiryCopy.contact}</small><strong>{phoneLabel}</strong></span>
                       <ArrowUpRight className="inquiry-contact-arrow" aria-hidden="true" />
                     </a>
                   ) : (

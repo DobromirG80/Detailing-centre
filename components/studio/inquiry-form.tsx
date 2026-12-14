@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { inquiryCopy, inquiryPrivacyPath, studio } from '@/config/site'
 import { getQuote } from '@/data/studio'
-import { contactLimits, normalizeContact, type ContactField } from '@/lib/inquiries/contact'
+import { contactLimits, normalizeContact, normalizeInquiryEmail, type ContactField } from '@/lib/inquiries/contact'
 import { inquiryMessages, inquiryPath, type InquiryPayload, type InquiryCode } from '@/lib/inquiries/contract'
 import { InquiryChallenge } from './inquiry-challenge'
 import { inquiryFormHeadingId, useInquiry } from './inquiry-context'
@@ -14,7 +14,7 @@ import { InquirySelector } from './inquiry-selector'
 import { VehicleSizeOptions } from './vehicle-size-options'
 
 type FormDeployment = { mode: 'demo' | 'unavailable' } | { mode: 'production'; siteKey: string }
-type Draft = Omit<InquiryPayload, 'token' | 'website' | 'privacyAcknowledged'>
+type Draft = Omit<InquiryPayload, 'token' | 'website' | 'privacyAcknowledged'> & { email: string }
 type Feedback = 'idle' | 'demo-success' | 'demo-error' | InquiryCode
 
 async function sendInquiry(draft: Draft, token: string, website: string, receipt: boolean): Promise<InquiryCode> {
@@ -47,6 +47,7 @@ async function sendInquiry(draft: Draft, token: string, website: string, receipt
 export function InquiryForm({ deployment }: { deployment: FormDeployment }) {
   const { choice, size } = useInquiry()
   const nameRef = useRef<HTMLInputElement>(null)
+  const emailRef = useRef<HTMLInputElement>(null)
   const phoneRef = useRef<HTMLInputElement>(null)
   const privacyRef = useRef<HTMLInputElement>(null)
   const [privacyError, setPrivacyError] = useState(false)
@@ -70,6 +71,7 @@ export function InquiryForm({ deployment }: { deployment: FormDeployment }) {
   function clearContact() {
     if (nameRef.current) nameRef.current.value = ''
     if (phoneRef.current) phoneRef.current.value = ''
+    if (emailRef.current) emailRef.current.value = ''
     if (privacyRef.current) privacyRef.current.checked = false
   }
 
@@ -91,10 +93,11 @@ export function InquiryForm({ deployment }: { deployment: FormDeployment }) {
     let draft = attempt.current
     if (!receipt) {
       const next = normalizeContact(nameRef.current?.value ?? '', phoneRef.current?.value ?? '')
-      setErrors(next.errors)
-      if (next.errors.name || next.errors.phone) {
+      const email = normalizeInquiryEmail(emailRef.current?.value ?? '')
+      setErrors({ ...next.errors, ...(!email ? { email: inquiryCopy.emailError } : {}) })
+      if (next.errors.name || next.errors.phone || !email) {
         setFeedback('idle')
-        const firstInvalid = next.errors.name ? nameRef : phoneRef
+        const firstInvalid = next.errors.name ? nameRef : next.errors.phone ? phoneRef : emailRef
         firstInvalid.current?.focus()
         return
       }
@@ -110,9 +113,9 @@ export function InquiryForm({ deployment }: { deployment: FormDeployment }) {
       }
       if (!demo) {
         const vehicleSize = choice.package ? size : undefined
-        if (!draft || draft.name !== next.name || draft.phone !== next.phone
+        if (!draft || draft.name !== next.name || draft.phone !== next.phone || draft.email !== email
           || draft.serviceId !== choice.id || draft.vehicleSize !== vehicleSize) {
-          draft = { id: crypto.randomUUID(), name: next.name, phone: next.phone, serviceId: choice.id, vehicleSize }
+          draft = { id: crypto.randomUUID(), name: next.name, phone: next.phone, email, serviceId: choice.id, vehicleSize }
         }
         attempt.current = draft
       }
@@ -185,6 +188,14 @@ export function InquiryForm({ deployment }: { deployment: FormDeployment }) {
             aria-invalid={Boolean(errors.phone)} aria-describedby={errors.phone ? 'inquiry-phone-error' : 'inquiry-demo-notice'}
             onChange={() => clearFeedback('phone')} />
           {errors.phone && <p id="inquiry-phone-error" className="inquiry-error" role="alert">{errors.phone}</p>}
+        </div>
+        <div className="inquiry-contact-field inquiry-contact-email">
+          <label className="inquiry-label" htmlFor="inquiry-email">{inquiryCopy.email} *</label>
+          <Input ref={emailRef} id="inquiry-email" type="email" autoComplete={demo ? 'off' : 'email'}
+            required maxLength={contactLimits.email} disabled={busy || unavailable || feedback === 'conflict'} readOnly={receipt} placeholder={inquiryCopy.emailPlaceholder}
+            aria-invalid={Boolean(errors.email)} aria-describedby={errors.email ? 'inquiry-email-error' : 'inquiry-demo-notice'}
+            onChange={() => clearFeedback('email')} />
+          {errors.email && <p id="inquiry-email-error" className="inquiry-error" role="alert">{errors.email}</p>}
         </div>
       </div>
       <p className="inquiry-estimate" role="status" aria-atomic="true">
