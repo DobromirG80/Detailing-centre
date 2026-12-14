@@ -31,15 +31,27 @@ export function appsScriptStore(
         cache: 'no-store',
         redirect: 'manual',
       })
+      // Google's access gate can reject /exec before doPost runs. This request did not write a row.
+      if (response.status === 401 || response.status === 403) {
+        console.error('[inquiries] Apps Script Web App access denied by Google')
+        return 'unavailable'
+      }
       // ContentService serves the result on a one-time URL. The signed POST is sent only to /exec.
       if (response.status === 302 || response.status === 303) {
         const location = new URL(response.headers.get('location') ?? '')
+        if (location.origin === 'https://accounts.google.com') {
+          console.error('[inquiries] Apps Script Web App requires Google sign-in')
+          return 'unavailable'
+        }
         if (location.origin !== 'https://script.googleusercontent.com' || location.username || location.password) return 'pending'
         response = await fetcher(location, { method: 'GET', signal: ioSignal, cache: 'no-store', redirect: 'error' })
       }
       if (!response.ok) return 'pending'
       const body: unknown = await response.json()
-      if (z.object({ status: z.literal('unauthorized') }).strict().safeParse(body).success) return 'unavailable'
+      if (z.object({ status: z.literal('unauthorized') }).strict().safeParse(body).success) {
+        console.error('[inquiries] Apps Script rejected the signed request')
+        return 'unavailable'
+      }
       const parsed = outcome.safeParse(body)
       if (!parsed.success || parsed.data.id !== command.inquiry.id
         || (command.operation === 'receipt' && parsed.data.status === 'created')) return 'pending'

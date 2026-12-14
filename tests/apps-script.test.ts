@@ -358,3 +358,25 @@ test('signed customer email with header injection and missing migration headers 
   assert.equal(state.appended, 0)
   assert.equal(state.mailAttempts, 0)
 })
+
+test('Apps Script Google access denials are retryable without implying a pending write', async (t) => {
+  const log = t.mock.method(console, 'error', () => {})
+  for (const response of [
+    new Response('<html>Google sign-in required</html>', { status: 401 }),
+    new Response('<html>Google access denied</html>', { status: 403 }),
+    Response.redirect('https://accounts.google.com/ServiceLogin', 302),
+  ]) {
+    let calls = 0
+    const store = appsScriptStore(settings, async () => { calls++; return response })
+    assert.equal(await store(submit, signal), 'unavailable')
+    assert.equal(calls, 1)
+  }
+
+  let calls = 0
+  const store = appsScriptStore(settings, async () => ++calls === 1
+    ? Response.redirect(redirect, 302)
+    : new Response('<html>Response unavailable</html>', { status: 401 }))
+  assert.equal(await store(submit, signal), 'pending')
+  assert.equal(calls, 2)
+  assert.equal(log.mock.callCount(), 3)
+})

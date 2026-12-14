@@ -17,6 +17,20 @@ DocDetail validates contact details and calculates the quote on the Next.js serv
 | `INQUIRY_SHEET_TAB` | Exact sheet tab name. Defaults to `Запитвания` |
 | `INQUIRY_NOTIFICATION_RECIPIENTS` | Fixed authorized addresses separated by commas |
 
+## Diagnose Google Web App authorization
+
+The deployment owner’s browser session can hide a Google access problem. An HTTP `401` or `403` on the initial `/exec` POST, or a redirect to Google sign-in, indicates that Google refused anonymous transport before the script could process the request. The inquiry form can retry the same reference after configuration is corrected. A failure retrieving the Content Service result after dispatch is still treated as uncertain and requires a read-only receipt.
+
+1. In the Google account that owns the script and can edit the private Sheet, open **Deploy → Manage deployments**. Inspect the active Web App entry and its canonical `/exec` URL. The deployment must run as the owner and grant access to users without a Google account. In Google's deployment model this is `USER_DEPLOYING` and `ANYONE_ANONYMOUS`. **Anyone with a Google account** is a separate access level. Resolve any outstanding scope prompts in the script editor using the deployment owner account. [Web Apps](https://developers.google.com/apps-script/guides/web) · [Access settings](https://developers.google.com/apps-script/manifest/web-app-api-executable)
+2. Use a cookie-free POST with no customer data or credentials to verify the exact URL. For this script, the expected final result is HTTP 200 with `{"status":"unauthorized"}`, because the request lacks an HMAC. The corresponding `doPost` should appear in **Executions**. A Google HTML error, sign-in redirect, or no execution means the URL is not ready. If the Google account or policy does not allow signed-out access, have the account administrator resolve that restriction or use an owner-controlled Google account permitted to deploy the Web App and edit the private sheet. Keep HMAC authentication intact. Another deployment with the same effective access restriction will fail the same check. [Content Service redirects](https://developers.google.com/apps-script/guides/content#redirects)
+
+   ```sh
+   curl -sS -L -H 'Content-Type: application/json' --data '{}' \
+     'https://script.google.com/macros/s/<deployment-id>/exec'
+   ```
+
+3. Point Vercel’s **Production** `INQUIRY_APPS_SCRIPT_URL` at that verified URL. Redeploy if you changed the environment value, then run one authorized synthetic inquiry through the protected site and verify its sheet row and both inboxes. Check that a receipt with the same reference adds no row or email. No changes to Deployment Protection or native WAF are needed. [Vercel environment variable deployment scope](https://vercel.com/docs/environment-variables)
+
 ## Environment variables
 
 | Server variable | Value |
