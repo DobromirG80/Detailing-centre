@@ -36,16 +36,23 @@ export const packages: StudioPackage[] = [
     exclusion: 'Цялостното пране се заявява отделно.',
   },
   {
-    id: 'complete', icon: 'car', featured: true, summary: 'съчетава грижа за салона с ръчно измиване и почистване на лака', name: 'Пълен детайлинг', category: 'За салона и екстериора', duration: '1 работен ден',
+    id: 'complete', icon: 'car', featured: true, summary: 'добавя ръчно измиване и силант отвън, без полиране', name: 'Пълен детайлинг', category: 'За салона и екстериора', duration: '1 работен ден',
     prices: { small: 169, medium: 199, large: 239 }, image: '/images/exterior.webp',
     alt: 'Ръчно измиване на сив хечбек с пяна и мека ръкавица.',
     includesPackage: 'interior',
-    includes: ['Ръчно измиване на купето и джантите', 'Отстраняване на полепнали замърсявания от лака'],
+    includes: ['Ръчно измиване на купето и джантите', 'Отстраняване на полепнали замърсявания от лака и защита със силант'],
     exclusion: 'Без полиране.',
+  },
+  {
+    id: 'correction', icon: 'shield-check', summary: 'е за лака — полиране и базова керамика, без салон', name: 'Корекция и защита', category: 'За лаковото покритие', duration: '1–2 работни дни',
+    prices: { small: 329, medium: 369, large: 429 }, image: '/images/polishing.webp',
+    alt: 'Полираща машина с мек пад върху тъмен автомобилен лак.',
+    includes: ['Измиване, подготовка и оглед на лака', 'Едностъпково полиране', 'Базово керамично покритие'],
+    exclusion: 'Без почистване на салона.',
   },
 ]
 
-export interface StudioService { id: string; name: string; description?: string; from?: number; suffix?: string; quote?: string; note?: string; duration?: string; icon?: CatalogIcon }
+export interface StudioService { id: string; name: string; description?: string; from?: number; suffix?: string; quote?: string; note?: string; duration?: string; icon?: CatalogIcon; requiresFragrance?: boolean }
 export interface ServiceCategory { id: string; name: string; icon?: CatalogIcon; services: StudioService[] }
 
 export const serviceCategories: ServiceCategory[] = [
@@ -57,13 +64,23 @@ export const serviceCategories: ServiceCategory[] = [
   ] },
   { id: 'outside', icon: 'car', name: 'Екстериор', services: [
     { id: 'wash', name: 'Ръчно измиване', from: 39, description: 'Щадящо измиване на купето на ръка.' },
-    { id: 'decontamination', name: 'Отстраняване на полепнали замърсявания от лака', from: 59, description: 'Премахване на замърсявания, останали след измиване.' },
+    { id: 'decontamination', name: 'Отстраняване на полепнали замърсявания от лака', from: 59, description: 'Подготовка на лака за полиране или защита.' },
     { id: 'wheels', name: 'Дълбоко почистване на джанти', from: 35, description: 'Отстраняване на наслоения и спирачен прах.' },
   ] },
-  { id: 'paint', icon: 'paint', name: 'Полиране', services: [
+  { id: 'paint', icon: 'paint', name: 'Корекция', services: [
     { id: 'one-step', name: 'Едностъпково полиране', from: 179, description: 'За фини следи по лака и повече блясък.' },
-    { id: 'multi-step', name: 'Многостъпково полиране', quote: 'След оглед', description: 'Полиране в няколко стъпки според лака.' },
+    { id: 'multi-step', name: 'Многостъпкова корекция', quote: 'След оглед', description: 'Полиране в няколко стъпки според лака.' },
     { id: 'headlights', name: 'Възстановяване на фарове', from: 69, suffix: 'за чифт', description: 'Полиране на помътнели фарове.' },
+  ] },
+  { id: 'protection', icon: 'shield', name: 'Защита', services: [
+    { id: 'wax', name: 'Вакса или силант', from: 49, description: 'Защитен слой за лака след измиване.' },
+    { id: 'coating', name: 'Керамично покритие с подготовка', from: 259, note: 'Без корекция на лака.' },
+    { id: 'film', name: 'Прозрачно защитно фолио PPF', quote: 'След оглед и според зоната', description: 'За зоните, изложени на удари от камъчета.' },
+  ] },
+  { id: 'extras', icon: 'extras', name: 'Допълнителни', services: [
+    { id: 'windshield', name: 'Хидрофобна обработка на предно стъкло', from: 35, description: 'Водоотблъскващ слой за стъклото.' },
+    { id: 'engine', name: 'Почистване на двигателен отсек', from: 49, note: 'При подходящо състояние.' },
+    { id: 'scent', requiresFragrance: true, name: 'Финален аромат', quote: 'По избор', description: 'Аромат за салона по твой избор.' },
   ] },
 ]
 

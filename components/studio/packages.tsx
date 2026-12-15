@@ -13,6 +13,8 @@ import { VehicleSizeOptions } from './vehicle-size-options'
 
 export function Packages({ section }: { section: ActiveSection }) {
   const { size } = useInquiry()
+  const imageSizes = activePackages.length === 1 ? '95vw'
+    : `(max-width: 639px) 95vw, ${activePackages.length === 2 ? '48vw' : '31vw'}`
   return (
     <section id={section.anchor} className="page-section packages-section" aria-labelledby={section.headingId}>
       <div className="wrap">
@@ -27,7 +29,7 @@ export function Packages({ section }: { section: ActiveSection }) {
               <article key={pack.id} aria-labelledby={`package-${pack.id}`}>
                 <Card className="package-card" data-featured={pack.featured === true}>
                   <div className="package-photo image-frame">
-                    <Image src={pack.image} alt={pack.alt} fill sizes="(max-width: 639px) 95vw, 48vw" className="object-cover" />
+                    <Image src={pack.image} alt={pack.alt} fill sizes={imageSizes} className="object-cover" />
                     <span className="photo-number" aria-hidden="true">0{i + 1}</span>
                     <Badge variant={pack.featured === true ? 'default' : 'secondary'} className="category-label">{pack.category}</Badge>
                   </div>

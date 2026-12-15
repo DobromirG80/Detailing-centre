@@ -145,6 +145,7 @@ export interface StudioConfig {
   serviceIntro: string
   serviceNote: string
   demoServiceNote: string
+  fragrance?: ImageContent & { title: string; label: string }
   resultHint: string
   before: string
   after: string
@@ -219,7 +220,7 @@ export const studio: StudioConfig = {
   signature: 'Детайлинг студио',
   city: 'Варна',
   country: 'България',
-  footerTagline: 'Полиране · Интериор · Екстериор',
+  footerTagline: 'Детайлинг · Полиране · Защита на лака',
   description: 'Полиране на автомобилен лак, детайлно почистване на салона и грижа за екстериора.',
   cta: 'Заяви детайлинг',
   demoLabel: 'Демо сайт',
@@ -247,10 +248,10 @@ export const studio: StudioConfig = {
       browserStorage: 'Според документацията на Vercel при допуснат достъп Vercel Authentication задава бисквитка за съответния адрес. Turnstile издава токен за проверката. Cloudflare описва възможност за допълнителна бисквитка cf_clearance, ако за конкретния widget е включена предварителна проверка (pre-clearance).',
     },
   },
-  aboutText: 'DocDetail обединява три вида автомобилна грижа: полиране на лака, интериорен и екстериорен детайлинг. Можеш да избереш отделна услуга или пакет според това от какво има нужда автомобилът ти.',
+  aboutText: 'DocDetail предлага интериорен и екстериорен детайлинг, полиране и защита на лака с вакса, силант, керамично покритие или PPF. Можеш да избереш пакет или отделна услуга според състоянието на автомобила.',
   seo: {
     title: 'DocDetail — Полиране и автомобилен детайлинг',
-    description: 'Полиране на автомобилен лак, интериорен и екстериорен детайлинг от DocDetail. Разгледай услугите и какво включват пакетите.',
+    description: 'Интериорен и екстериорен детайлинг, полиране, керамично покритие и защитно фолио PPF от DocDetail. Разгледай пакетите, услугите и началните цени.',
     index: false,
     demoDescriptionSuffix: 'Демонстрационен сайт. Посочените цени са примерни.',
     icon: '/icon.svg',
@@ -318,6 +319,7 @@ export const studio: StudioConfig = {
   serviceIntro: 'Не ти трябва цял пакет? Виж какво можем да направим само за зоната, която има нужда от грижа.',
   serviceNote: 'Начални цени',
   demoServiceNote: 'Примерни начални цени',
+  fragrance: { title: 'Аромат за автомобила', label: 'По избор', image: '/images/fragrances.webp', alt: 'Три малки стъклени флакона за автомобилен аромат с дървени капачки.' },
   resultHint: 'Плъзни разделителя, за да сравниш.',
   before: 'Преди', after: 'След', visualization: 'Демо визуализация', fictionalReview: 'Измислен отзив',
   inquiry: {
@@ -339,9 +341,9 @@ export const catalogPriceNote = studio.mode === 'demo' ? `Цените са пр
 
 export const materials: readonly Material[] = [
   { id: 'compounds', name: 'Полиращи пасти', image: '/images/compounds.webp', alt: 'Полиращи пасти и меки падове на работната маса.', text: 'Коригираща и финишна паста, подходящи падове и тестова зона преди работа.' },
-  { id: 'machine', name: 'Полираща машина', image: '/images/polishing.webp', alt: 'Полираща машина с мек пад върху тъмен автомобилен лак.', text: 'Машинно полиране с пад, подбран според състоянието на лака.' },
+  { id: 'ppf', name: 'Защитно фолио PPF', image: '/images/ppf.webp', alt: 'Поставяне на прозрачно защитно фолио върху автомобилен капак.', text: 'Прозрачно фолио, което пази лака от камъчета в изложените зони — броня, капак и огледала.' },
+  { id: 'ceramic', name: 'Керамично покритие', image: '/images/ceramic.webp', alt: 'Стъклен флакон с керамика и апликатор за нанасяне.', text: 'Керамика или силант според това как ползваш колата. Керамиката улеснява миенето и поддръжката, но не заменя PPF.' },
   { id: 'upholstery', name: 'Кожа и текстил', image: '/images/brushes.webp', alt: 'Меки четки и микрофибърна кърпа върху кожения салон.', text: 'Отделни препарати и подходящи четки за всяка повърхност. Кожата и текстилът имат различни нужди.' },
-  { id: 'exterior-wash', name: 'Пяна и ръкавица за измиване', image: '/images/exterior.webp', alt: 'Купе, покрито с пяна, при ръчно измиване с мека ръкавица.', text: 'Ръчно измиване на купето с пяна и мека ръкавица.' },
 ]
 export const results: readonly GalleryResult[] = [
   { id: 'golf', demoOnly: true, handle: 'brush', car: 'VW Golf 7', service: 'Почистване на салона', before: '/images/golf-before.webp', after: '/images/golf-after.webp', beforeAlt: 'Седалката преди почистване с прах и петна до шева.', afterAlt: 'Същата седалка след почистване, с лека остатъчна следа до шева.', description: 'Следите от употреба се виждат по-слабо. Старото петно до шева остана леко видимо.' },
@@ -353,6 +355,7 @@ export const faqs: readonly FaqConfig[] = [
   { id: 'starting-price', q: 'Защо цената е „от“?', kind: 'price' },
   { id: 'timing', q: 'Колко време ще остане колата?', kind: 'durations' },
   { id: 'results-expectations', q: 'Ще изчезнат ли всички драскотини, петна и миризми?', a: 'Не. Фините следи обикновено намаляват, но старите петна и упоритите миризми изискват оглед. Дълбока драскотина през лака може да има нужда от боядисване, не от полиране.' },
+  { id: 'ceramic-protection', q: 'Керамиката пази ли от камъчета?', requiresService: 'coating', a: 'Не. Керамичното покритие улеснява миенето и поддръжката. Прозрачното защитно фолио (PPF) помага да се намалят следите от камъчета в покритите зони.' },
   { id: 'polishing-steps', q: 'Как се избира между едностъпково и многостъпково полиране?', requiresService: 'multi-step', a: 'Едностъпковото полиране е подходящо за фини следи и освежаване на блясъка. При по-силно изразени следи огледът на лака показва дали има смисъл от полиране в няколко стъпки.' },
   {
     id: 'inquiry', q: 'Заявката означава ли, че имам запазен час?',
@@ -360,3 +363,10 @@ export const faqs: readonly FaqConfig[] = [
     studioAnswer: 'Не. Запитването е първа стъпка. Часът е запазен едва след като студиото го потвърди.',
   },
 ]
+
+export const fragrances = [
+  { id: 'citrus', label: 'Свеж цитрус' },
+  { id: 'cotton', label: 'Чист памук' },
+  { id: 'cedar', label: 'Кожа и кедър' },
+  { id: 'none', label: 'Без аромат' },
+] as const satisfies readonly { id: 'citrus' | 'cotton' | 'cedar' | 'none'; label: string }[]

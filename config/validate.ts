@@ -1,4 +1,4 @@
-import { faqs, materials, results, studio } from './site'
+import { faqs, fragrances, materials, results, studio } from './site'
 import { defaultVehicleSize, packages, serviceCategories, sizes } from '../data/studio'
 
 function assertConfig(valid: unknown, detail: string): asserts valid {
@@ -27,12 +27,13 @@ export function validateStudioConfig() {
     'hero image sources need positive pixel widths')
   validateIds(hero.photos.map(({ id }) => id), 'Hero photo')
   validateIds(hero.principles.map(({ icon }) => icon), 'Hero principle')
+  validateIds(fragrances.map(({ id }) => id), 'Fragrance')
   validateIds(materials.map(({ id }) => id), 'Material')
   validateIds(results.map(({ id }) => id), 'Gallery')
   validateIds(faqs.map(({ id }) => id), 'FAQ')
 
   const assets = [
-    logo, seo.icon, contact.mapPreview?.image, studio.owner?.image, studio.privacy.policyPath,
+    logo, seo.icon, contact.mapPreview?.image, studio.fragrance?.image, studio.owner?.image, studio.privacy.policyPath,
     ...hero.photos.map(({ src }) => src), ...heroSources.map(({ src }) => src), ...materials.map(({ image }) => image),
     ...results.flatMap(({ before, after }) => [before, after]), ...packages.map(({ image }) => image),
   ]

@@ -1,10 +1,11 @@
-import { catalogPriceNote, faqs, inquiryCopy, materials, results, studio, type SectionId } from './site'
+import { catalogPriceNote, faqs, fragrances, inquiryCopy, materials, results, studio, type SectionId } from './site'
 import { packages, serviceCategories } from '../data/studio'
 
 export const sectionSettings = {
   packages: true,
   services: true,
   materials: true,
+  fragrance: true,
   results: true,
   demoResults: true, // Showcase labeled illustrations independently of inquiry mode.
   testimonials: true,
@@ -42,8 +43,15 @@ export interface ActiveSection extends SectionDefinition {
 }
 
 export const activePackages = sectionSettings.packages ? packages : []
+export const activeFragrance = sectionSettings.materials && sectionSettings.fragrance && fragrances.length
+  ? studio.fragrance : undefined
 export const activeMaterials = sectionSettings.materials ? materials : []
-export const activeServices = sectionSettings.services ? serviceCategories.filter((group) => group.services.length) : []
+export const activeServices = sectionSettings.services
+  ? serviceCategories.map((group) => ({
+    ...group,
+    services: group.services.filter((service) => !service.requiresFragrance || activeFragrance),
+  })).filter((group) => group.services.length)
+  : []
 
 const isDemo = studio.mode === 'demo'
 export const activeResults = sectionSettings.results
@@ -79,7 +87,7 @@ export const activeFaqs = sectionSettings.faq ? faqs.flatMap((entry) => {
 const hasContent: Record<Exclude<SectionId, 'inquiry'>, boolean> = {
   packages: activePackages.length > 0,
   services: activeServices.length > 0,
-  materials: activeMaterials.length > 0,
+  materials: activeMaterials.length > 0 || Boolean(activeFragrance),
   results: activeResults.length > 0,
   about: Boolean(studio.aboutText?.trim() || activeOwner || activeGuarantee),
   faq: activeFaqs.length > 0,

@@ -1,8 +1,12 @@
 import { sendInquiry } from '../lib/inquiries/client'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { inquiryGroups } from '../config/inquiry'
+import { activeFaqs, activeFragrance, activeMaterials, activeResults, activeSections } from '../config/sections'
+import { fragrances, studio } from '../config/site'
+import { getQuote, sizes } from '../data/studio'
 import { test } from 'node:test'
-import { studio } from '../config/site'
 import { normalizeContact, turnstileAction } from '../lib/inquiries/contact'
 import { getInquiryDeployment, type ProductionSettings } from '../lib/inquiries/env'
 import { createInquiryHandler, type InquiryHandlerDependencies } from '../lib/inquiries/handler'
@@ -69,37 +73,72 @@ test('confirmed lead uses normalized contacts, authoritative price and Sofia tim
   }).format(new Date(lead.savedAt)))
 })
 
-test('all six package prices, individual qualifiers and inspection choices come from the active catalog', async () => {
+test('catalog compatibility: original nine package prices match the inquiry UI and server', async () => {
   const { handle, rows } = setup()
-  for (const [serviceId, prices] of [['interior', [89, 109, 129]], ['complete', [169, 199, 239]]] as const) {
-    for (const [index, vehicleSize] of ['small', 'medium', 'large'].entries()) {
+  assert.deepEqual(inquiryGroups[0].choices.map(({ id }) => id), ['interior', 'complete', 'correction'])
+  assert.deepEqual(sizes.map(({ id }) => id), ['small', 'medium', 'large'])
+  for (const [serviceId, prices] of [
+    ['interior', [89, 109, 129]], ['complete', [169, 199, 239]], ['correction', [329, 369, 429]],
+  ] as const) {
+    for (const [index, { id: vehicleSize, label }] of sizes.entries()) {
+      const price = `от ${prices[index]} €`
       await expectResponse(await handle(request({ ...payload, id: randomUUID(), serviceId, vehicleSize })), 201, 'accepted')
-      assert.equal(rows.at(-1)?.quote, `от ${prices[index]} €`)
+      assert.equal(getQuote(serviceId, vehicleSize).price, price)
+      assert.equal(rows.at(-1)?.quote, price)
+      assert.equal(rows.at(-1)?.vehicleLabel, label)
     }
   }
-  for (const [serviceId, quote, priced] of [
-    ['headlights', 'от 69 € за чифт', true], ['odours', 'След оглед', false],
-    ['one-step', 'от 179 €', true], ['multi-step', 'След оглед', false], ['unsure', 'След оглед', false],
-  ] as const) {
-    await expectResponse(await handle(request({ ...payload, id: randomUUID(), serviceId })), 201, 'accepted')
-    assert.equal(rows.at(-1)?.quote, quote)
-    assert.equal(rows.at(-1)?.priced, priced)
-    assert.equal(rows.at(-1)?.vehicleLabel, '')
+})
+
+test('catalog compatibility: all sixteen services and their original quotes reach the server', async () => {
+  const { handle, rows } = setup()
+  const expected = [
+    ['cabin', [['deep-clean', 'от 89 €'], ['extraction', 'от 69 €'], ['leather', 'от 49 €'], ['odours', 'След оглед']]],
+    ['outside', [['wash', 'от 39 €'], ['decontamination', 'от 59 €'], ['wheels', 'от 35 €']]],
+    ['paint', [['one-step', 'от 179 €'], ['multi-step', 'След оглед'], ['headlights', 'от 69 € за чифт']]],
+    ['protection', [['wax', 'от 49 €'], ['coating', 'от 259 €'], ['film', 'След оглед и според зоната']]],
+    ['extras', [['windshield', 'от 35 €'], ['engine', 'от 49 €'], ['scent', 'По избор']]],
+  ] as const
+  assert.deepEqual(inquiryGroups.slice(1).map(group => [group.id, group.choices.map(({ id }) => id)]),
+    expected.map(([id, entries]) => [id, entries.map(([serviceId]) => serviceId)]))
+  for (const [, entries] of expected) {
+    for (const [serviceId, quote] of entries) {
+      await expectResponse(await handle(request({ ...payload, id: randomUUID(), serviceId })), 201, 'accepted')
+      assert.equal(getQuote(serviceId, 'small').price, quote)
+      assert.equal(rows.at(-1)?.quote, quote)
+      assert.equal(rows.at(-1)?.priced, quote.startsWith('от '))
+      assert.equal(rows.at(-1)?.vehicleLabel, '')
+    }
+  }
+  await expectResponse(await handle(request({ ...payload, id: randomUUID(), serviceId: 'unsure' })), 201, 'accepted')
+  assert.equal(rows.at(-1)?.quote, 'След оглед')
+})
+
+test('catalog compatibility: protection materials, fragrance options and labeled gallery are active in studio mode', () => {
+  assert.equal(studio.mode, 'studio')
+  assert.equal(studio.seo.index, false)
+  assert.deepEqual(activeMaterials.map(({ id }) => id), ['compounds', 'ppf', 'ceramic', 'upholstery'])
+  assert.deepEqual(fragrances.map(({ id }) => id), ['citrus', 'cotton', 'cedar', 'none'])
+  assert.equal(activeFragrance?.image, '/images/fragrances.webp')
+  assert(activeFaqs.some(({ id }) => id === 'ceramic-protection'))
+  assert(activeSections.some(({ id }) => id === 'results'))
+  assert.equal(studio.visualization, 'Демо визуализация')
+  assert.deepEqual(activeResults.map(({ id, demoOnly }) => [id, demoOnly]), [['golf', true], ['bmw', true]])
+  for (const asset of [...activeMaterials.map(({ image }) => image), activeFragrance?.image,
+    ...activeResults.flatMap(({ before, after }) => [before, after])]) {
+    assert(asset && existsSync('public' + asset))
   }
 })
 
 test('rejects invalid contacts, IDs, extra business values and illegal service/size pairs before providers', async () => {
   const { handle, rows, providers } = setup()
   providers.verify = async () => assert.fail('invalid submissions must not reach Turnstile')
-  for (const serviceId of ['correction', 'wax', 'coating', 'film', 'windshield', 'engine', 'scent']) {
-    await expectResponse(await handle(request({ ...payload, serviceId })), 400, 'invalid')
-  }
-  await expectResponse(await handle(request({ ...payload, serviceId: 'correction', vehicleSize: 'small' })), 400, 'invalid')
   for (const input of [
     {}, { name: '' }, { phone: '12' }, { ...payload, id: 'invalid' }, { ...payload, name: 'A'.repeat(101) },
     { ...payload, name: '=2+2' }, { ...payload, name: 'Примерно\nИме' },
     { ...payload, phone: '+0800000000=1' }, { ...payload, phone: '080\t0000000' },
     { ...payload, serviceId: 'unlisted' }, { ...payload, serviceId: 'interior' },
+    { ...payload, serviceId: 'correction' }, { ...payload, serviceId: 'scent', vehicleSize: 'small' },
     { ...payload, serviceId: 'interior', vehicleSize: 'xl' }, { ...payload, vehicleSize: 'small' },
     { ...payload, serviceId: 'unsure', vehicleSize: 'small' }, { ...payload, quote: '€ 1' },
     { ...payload, price: 1 }, { ...payload, category: 'Друг' }, { ...payload, serviceName: 'Друго' },
