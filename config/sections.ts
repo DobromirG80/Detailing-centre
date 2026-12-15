@@ -6,6 +6,7 @@ export const sectionSettings = {
   services: true,
   materials: true,
   results: true,
+  demoResults: true, // Showcase labeled illustrations independently of inquiry mode.
   testimonials: true,
   about: true,
   owner: true,
@@ -46,7 +47,7 @@ export const activeServices = sectionSettings.services ? serviceCategories.filte
 
 const isDemo = studio.mode === 'demo'
 export const activeResults = sectionSettings.results
-  ? results.filter((result) => isDemo || !result.demoOnly).map((result) => ({
+  ? results.filter((result) => sectionSettings.demoResults || !result.demoOnly).map((result) => ({
     ...result,
     testimonial: sectionSettings.testimonials && (isDemo || !result.testimonial?.demoOnly)
       ? result.testimonial : undefined,
